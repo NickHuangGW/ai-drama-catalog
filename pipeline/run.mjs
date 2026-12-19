@@ -14,6 +14,7 @@ import { assemble } from './assemble.mjs';
 import { t2sMap } from './text.mjs';
 import { GENRES } from './classify.mjs';
 import { mockFetch } from './mock.mjs';
+import { hash } from './text.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -85,6 +86,10 @@ export async function main(argv = process.argv.slice(2)) {
 
   // 輸出：網站檔案 + 資料
   copyDir(path.join(ROOT, 'web'), out);
+  // 為 app.js／style.css 加上內容版本號，避免手機瀏覽器用到舊快取
+  const ver = hash(fs.readFileSync(path.join(ROOT, 'web', 'app.js'), 'utf8') + fs.readFileSync(path.join(ROOT, 'web', 'style.css'), 'utf8'));
+  const indexPath = path.join(out, 'index.html');
+  fs.writeFileSync(indexPath, fs.readFileSync(indexPath, 'utf8').replace('href="style.css"', `href="style.css?v=${ver}"`).replace('src="app.js"', `src="app.js?v=${ver}"`));
   fs.mkdirSync(path.join(out, 'data'), { recursive: true });
   fs.writeFileSync(path.join(out, 'data', 'catalog.json'), JSON.stringify(catalog));
   fs.writeFileSync(path.join(out, 'data', 'meta.json'), JSON.stringify(meta, null, 2));
