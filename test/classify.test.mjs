@@ -72,3 +72,17 @@ test('aiImpliedWords：「漫劇」本身就算 AI 作品', () => {
   assert.equal(classifyVideo(v).isAI, false);
   assert.equal(classifyVideo(v, { aiImpliedWords: ['漫剧'] }).isAI, true);
 });
+
+test('使用者回報的三部：集數範圍、季、合輯都能辨識', () => {
+  const long = { duration: 4 * 3600 };
+  const a = classifyVideo(v('【大結局完整版】别人拼命求通关，他却成了副本老大《惊悚游戏：我成了副本老大第一季》第1~969集#云阙短剧#短剧#一口气看完', long));
+  assert.equal(a.include, true);
+  assert.equal(a.compilation, true);
+  assert.equal(a.parsed.episode, null);
+  assert.equal(a.parsed.name, '惊悚游戏:我成了副本老大第一季');
+  const b = classifyVideo(v('全民求生開局只發一份補給，庇護所竟已升成滿級堡壘！#漫剧 #AI漫剧 #玄幻', long));
+  assert.equal(b.include, true);
+  assert.equal(b.isAI, true);
+  const c = classifyVideo(v('全球殺機 天黑請睜眼1 2季！淩晨兩點半，宿舍樓突遭怪物入侵', long));
+  assert.equal(c.include, true);
+});

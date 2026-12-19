@@ -132,7 +132,10 @@ export function parseTitle(title) {
   const raw = String(title ?? '').normalize('NFKC');
   let episode = null;
   let epIndex = -1;
-  for (const re of EP_PATTERNS) {
+  // 集數範圍（第1~969集、全80集）代表合輯，不是單一集數
+  const range = raw.match(/第?\s*\d{1,4}\s*[~～\-－—至到]\s*\d{1,4}\s*集|全\s*\d{1,4}\s*集/);
+  if (range) epIndex = range.index;
+  for (const re of range ? [] : EP_PATTERNS) {
     const m = raw.match(re);
     if (m) {
       const n = parseNumber(m[1]);
