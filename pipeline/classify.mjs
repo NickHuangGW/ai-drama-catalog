@@ -6,7 +6,10 @@ export const AI_RE = /(?:^|[^a-z])ai(?![a-z])|aigc|人工智能|ai生成|ai-gene
 export const DRAMA_RE = /短剧|微短剧|漫剧|动态漫|剧场|连续剧|剧集|电视剧|网剧|第\s*[0-9一二三四五六七八九十百零]+\s*[集话]|drama|series|episode|(?:^|[^a-z])ep\s*\.?\s*\d|full movie|movie|电影|动漫|动画短片|动画/;
 export const COMPILATION_RE = /全集|一口气看完|完整版|大结局合集|合集|full movie|full episodes?|complete series|all episodes|一次看完/;
 export const TRAILER_RE = /预告|trailer|teaser|花絮|片花|先导/;
-export const NON_DRAMA_RE = /教程|教学|tutorial|how to|how i made|making of|prompt|提示词|测评|评测|review|reaction|新闻|news|教你|课程|变现|赚钱|带货|副业|制作方法|怎么做|如何制作|怎么制作|工作流|workflow|comfyui|揭秘|访谈|podcast|直播回放|开箱|unboxing/;
+// 規則版本：規則改變時遞增，update.mjs 會重設「已排除」清單並重新回填頻道
+export const RULES_VERSION = 2;
+
+export const NON_DRAMA_RE = /解说|影评|影视解说|电影解说|剧情解说|recap|commentary|explained|盘点|混剪|教程|教学|tutorial|how to|how i made|making of|prompt|提示词|测评|评测|review|reaction|新闻|news|教你|课程|变现|赚钱|带货|副业|制作方法|怎么做|如何制作|怎么制作|工作流|workflow|comfyui|揭秘|访谈|podcast|直播回放|开箱|unboxing/;
 
 /** 題材標籤：[顯示名稱, 正規式] */
 export const GENRES = [
@@ -72,7 +75,8 @@ export function classifyVideo(video, opts = {}) {
     (opts.blockedWords ?? []).some((w) => w && title.includes(fold(w)));
   const tooShort = (video.duration ?? 0) > 0 && video.duration < 45 && !hasEpisode && !opts.inDramaPlaylist;
 
-  const include = isAI && isDrama && !nonDrama && !blocked && !tooShort;
+  // requireAI：預設不要求 AI（所有短劇都收錄，AI 只當標籤）
+  const include = (opts.requireAI ? isAI : true) && isDrama && !nonDrama && !blocked && !tooShort;
   return { include, isAI, isDrama, nonDrama, trailer, compilation, blocked, parsed };
 }
 

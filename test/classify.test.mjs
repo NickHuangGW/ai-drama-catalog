@@ -15,8 +15,15 @@ test('排除：教學、評測、新聞', () => {
   }
 });
 
-test('排除：沒有 AI 訊號的一般短劇', () => {
-  assert.equal(classifyVideo(v('霸總的復仇 第1集')).include, false);
+test('一般短劇（沒有 AI 訊號）預設也收錄，但 isAI 為 false；requireAI 時排除', () => {
+  const r = classifyVideo(v('霸總的復仇 第1集'));
+  assert.equal(r.include, true);
+  assert.equal(r.isAI, false);
+  assert.equal(classifyVideo(v('霸總的復仇 第1集'), { requireAI: true }).include, false);
+});
+
+test('排除：影視解說、影評', () => {
+  for (const t of ['電影解說：霸總的復仇 第1集', '短劇影評 霸總的復仇']) assert.equal(classifyVideo(v(t)).include, false, t);
 });
 
 test('頻道標示 AI 時，標題沒寫 AI 也收錄', () => {
@@ -62,6 +69,6 @@ test('題材標籤不受說明欄固定 #標籤 影響', async () => {
 
 test('aiImpliedWords：「漫劇」本身就算 AI 作品', () => {
   const v = { id: 'x', channelId: 'C', title: '全民求生 第1集 漫劇', description: '', duration: 600 };
-  assert.equal(classifyVideo(v).include, false);
-  assert.equal(classifyVideo(v, { aiImpliedWords: ['漫剧'] }).include, true);
+  assert.equal(classifyVideo(v).isAI, false);
+  assert.equal(classifyVideo(v, { aiImpliedWords: ['漫剧'] }).isAI, true);
 });

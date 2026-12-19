@@ -3,7 +3,7 @@ import { YouTube, QuotaExceeded, rssVideoIds } from './youtube.mjs';
 import { classifyAll } from './assemble.mjs';
 import { isDramaPlaylist } from './classify.mjs';
 import { fold } from './text.mjs';
-import { NON_DRAMA_RE, AI_RE } from './classify.mjs';
+import { NON_DRAMA_RE, AI_RE, RULES_VERSION } from './classify.mjs';
 
 const DAY = 86400000;
 
@@ -51,6 +51,12 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
 
   try {
     // 0. 種子頻道一律追蹤（可填頻道 ID「UC…」或代號「@…」；代號查一次後記住對應的 ID）
+    // 規則改變：之前被排除的影片可能現在要收錄 → 清空排除清單並重新回填頻道
+    if (state.rulesVersion !== RULES_VERSION) {
+      state.skipped = {};
+      for (const c of Object.values(state.channels)) { delete c.backfillDone; delete c.backfillToken; }
+      state.rulesVersion = RULES_VERSION;
+    }
     state.handles ??= {};
     for (const seed of config.seedChannels ?? []) {
       const sd = typeof seed === 'string' ? { id: seed } : seed;

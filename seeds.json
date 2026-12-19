@@ -1,7 +1,7 @@
 {
   "_說明": "目錄設定。修改後推送到 GitHub，下次排程就會套用。欄位說明請看 README.md。",
   "quotaBudget": 8000,
-  "maxSearchCalls": 18,
+  "maxSearchCalls": 24,
   "firstRunLookbackDays": 90,
   "searchOverlapDays": 1,
   "deepSearchEveryDays": 7,
@@ -23,6 +23,7 @@
     "zh-Hans",
     "zh"
   ],
+  "requireAI": false,
   "aiImpliedWords": [
     "漫剧",
     "动态漫",
@@ -117,6 +118,36 @@
     {
       "q": "AI短劇 大結局",
       "relevanceLanguage": "zh-Hant",
+      "enabled": true
+    },
+    {
+      "q": "短剧 全集",
+      "relevanceLanguage": "zh-Hans",
+      "enabled": true
+    },
+    {
+      "q": "短劇 全集",
+      "relevanceLanguage": "zh-Hant",
+      "enabled": true
+    },
+    {
+      "q": "微短剧 全集",
+      "relevanceLanguage": "zh-Hans",
+      "enabled": true
+    },
+    {
+      "q": "短剧 一口气看完",
+      "relevanceLanguage": "zh-Hans",
+      "enabled": true
+    },
+    {
+      "q": "短劇 一口氣看完",
+      "relevanceLanguage": "zh-Hant",
+      "enabled": true
+    },
+    {
+      "q": "短剧 大结局",
+      "relevanceLanguage": "zh-Hans",
       "enabled": true
     },
     {

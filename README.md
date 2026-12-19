@@ -18,7 +18,7 @@ GitHub Actions 每天跑一次管線，再把網站部署到 GitHub Pages。API 
 |---|---|---|
 | 形式 | PWA 網頁，之後可以併入小說 App（讀同一份 `catalog.json`） | — |
 | 語言 | 只收中文（繁、簡） | `seeds.json` 的 `includeLanguages`；英文關鍵字已預先寫好，把 `enabled` 改成 `true` 即可 |
-| 收錄範圍 | 標題、說明或頻道有「AI」訊號，**而且**看得出是劇情（集數、短劇、漫劇等）的影片 | 規則在 `pipeline/classify.mjs` |
+| 收錄範圍 | 所有看得出是劇情的短劇（集數、短劇、漫劇、全集等）；有 AI 訊號的會標上「AI」，介面可篩選 | `seeds.json` 的 `requireAI`；規則在 `pipeline/classify.mjs` |
 | 觀看 | 點了跳到 YouTube App 或網頁播放，有播放清單的劇會自動連播 | — |
 | 年齡限制內容 | 預設隱藏，可在「設定」打開 | App 內設定 |
 | 使用對象 | 個人使用 | — |
@@ -100,6 +100,7 @@ npm run serve
 | `promoteMinVideos` | 一個頻道有幾支影片被判定為 AI 劇，就開始追蹤（之後用免費的 RSS 偵測新片） |
 | `maxTrackedChannels` | 最多追蹤幾個頻道 |
 | `seedChannels` | 一定要追蹤的頻道。可以填頻道 ID 或 YouTube 網址裡的 @代號，例如 `{"handle": "@YunqueDrama", "seedAi": true}`。`seedAi: true` 代表這個頻道全是 AI 作品，標題沒寫 AI 也收錄 |
+| `requireAI` | `false`（預設）＝所有短劇都收錄，有 AI 訊號的標上「AI」；`true`＝只收 AI 短劇 |
 | `aiImpliedWords` | 標題出現就視為 AI 作品的字詞（預設：漫劇、動態漫） |
 | `deepSearch…` | 每隔幾天依觀看數往前翻幾頁搜尋，挖出較舊的熱門作品與新頻道 |
 | `backfillPagesPerRun` | 每次最多往回抓幾頁追蹤頻道的上傳清單（每頁 50 支、1 unit），幾天內會把整個頻道補齊 |

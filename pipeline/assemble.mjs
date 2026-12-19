@@ -37,6 +37,7 @@ export function classifyAll(state, config, dramaPlaylistVideos = new Set()) {
       blockedChannels: config.blockedChannels,
       blockedWords: config.blockedWords,
       aiImpliedWords: config.aiImpliedWords,
+      requireAI: config.requireAI === true,
     });
   }
   return out;
@@ -58,7 +59,7 @@ function typeOf(eps, compilation) {
   return eps.length >= 2 ? 'series' : 'single';
 }
 
-function makeSeries({ id, name, channel, videos, playlistId, compilation }) {
+function makeSeries({ id, name, channel, videos, playlistId, compilation, ai }) {
   const eps = videos.map((v, i) => ({
     v: v.id,
     n: parseTitle(v.title).episode ?? (playlistId ? i + 1 : null),
@@ -90,6 +91,7 @@ function makeSeries({ id, name, channel, videos, playlistId, compilation }) {
     publishedAt: pub[0] ?? null,
     updatedAt: pub[pub.length - 1] ?? null,
     ageRestricted: videos.some((v) => v.ageRestricted),
+    ai: !!ai,
     thumb: first.id,
     desc: (first.description ?? '').slice(0, 160),
   };
@@ -150,7 +152,7 @@ export function assemble(state, config = {}) {
     const coherent = playlistCoherence(pl, vids);
     if (!coherent) continue; // 頻道的「綜合」清單（內含多部不同的劇）→ 交給下面依標題分組
     vids.forEach((v) => used.add(v.id));
-    series.push(makeSeries({ id: `p_${pl.id}`, name: coherent.name, channel: state.channels[pl.channelId], videos: vids, playlistId: pl.id }));
+    series.push(makeSeries({ id: `p_${pl.id}`, name: coherent.name, channel: state.channels[pl.channelId], videos: vids, playlistId: pl.id, ai: vids.some((v) => cls[v.id]?.isAI) }));
   }
 
   // 2. 其餘影片：合輯自成一部；其他依「頻道＋劇名」分組
@@ -160,7 +162,7 @@ export function assemble(state, config = {}) {
     if (!c?.include || c.trailer || used.has(v.id)) continue;
     if (c.compilation) {
       used.add(v.id);
-      series.push(makeSeries({ id: `v_${v.id}`, name: c.parsed.name, channel: state.channels[v.channelId], videos: [v], compilation: true }));
+      series.push(makeSeries({ id: `v_${v.id}`, name: c.parsed.name, channel: state.channels[v.channelId], videos: [v], compilation: true, ai: c.isAI }));
       continue;
     }
     const key = seriesKey(c.parsed.name);
@@ -171,7 +173,7 @@ export function assemble(state, config = {}) {
   for (const [gk, g] of groups) {
     g.videos.forEach((v) => used.add(v.id));
     const id = `g_${hash(gk)}`; // 穩定 id：之後集數增加也不變
-    series.push(makeSeries({ id, name: g.name, channel: state.channels[g.channelId], videos: g.videos }));
+    series.push(makeSeries({ id, name: g.name, channel: state.channels[g.channelId], videos: g.videos, ai: g.videos.some((v) => cls[v.id]?.isAI) }));
   }
 
   // 3. 語言、去重

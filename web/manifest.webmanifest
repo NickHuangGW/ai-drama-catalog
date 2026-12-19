@@ -1,7 +1,7 @@
 {
-  "name": "AI 短劇目錄",
-  "short_name": "AI短劇",
-  "description": "整理 YouTube 上的 AI 短劇，搜尋、篩選後到 YouTube 觀看。",
+  "name": "短劇目錄",
+  "short_name": "短劇",
+  "description": "整理 YouTube 上的短劇（含 AI 短劇），搜尋、篩選後到 YouTube 觀看。",
   "lang": "zh-Hant",
   "start_url": "./",
   "scope": "./",

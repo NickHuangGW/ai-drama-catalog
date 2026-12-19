@@ -30,9 +30,9 @@ const store = {
 const settings = Object.assign({ showAge: false, hant: true }, store.get('settings', {}));
 let favs = store.get('favs', {}); // { seriesId: addedAt }
 let watched = store.get('history', {}); // { seriesId: { ep, v, at } }
-const ui = Object.assign({ lang: 'all', type: 'all', len: 'all', genre: 'all', sort: 'updated' }, store.get('ui', {}), { q: '' });
+const ui = Object.assign({ ai: 'all', lang: 'all', type: 'all', len: 'all', genre: 'all', sort: 'updated' }, store.get('ui', {}), { q: '' });
 const saveUi = () => store.set('ui', { ...ui, q: '' });
-const FILTER_KEYS = ['lang', 'type', 'len', 'genre'];
+const FILTER_KEYS = ['ai', 'lang', 'type', 'len', 'genre'];
 const activeFilters = () => FILTER_KEYS.filter((k) => ui[k] !== 'all').length;
 let filtersOpen = false;
 let shown = PAGE;
@@ -89,6 +89,7 @@ function epLabel(s, e, i) {
 function card(s) {
   const h = watched[s.id];
   const tags = [
+    s.ai ? '<span class="tag ai">AI</span>' : '',
     `<span class="tag">${esc(LANG_LABEL[s.lang] ?? s.lang)}</span>`,
     ...s.tags.slice(0, 3).map((t) => `<span class="tag">${esc(t)}</span>`),
     s.ageRestricted ? '<span class="tag warn">年齡限制</span>' : '',
@@ -117,6 +118,8 @@ function filtered() {
   const lenFn = LEN_FILTERS.find(([k]) => k === ui.len)?.[2];
   const list = catalog.series.filter((s) => {
     if (!visible(s)) return false;
+    if (ui.ai === 'ai' && !s.ai) return false;
+    if (ui.ai === 'other' && s.ai) return false;
     if (ui.lang !== 'all' && (ui.lang === 'zh-Hans' ? !['zh-Hans', 'zh'].includes(s.lang) : s.lang !== ui.lang)) return false;
     if (ui.type !== 'all' && s.type !== ui.type) return false;
     if (lenFn && !lenFn(s)) return false;
@@ -159,6 +162,7 @@ function renderHome() {
       <button type="button" class="chip" id="resetFilters" ${activeFilters() ? '' : 'hidden'}>清除篩選</button>
     </div>
     <div class="filters" id="filters" ${filtersOpen ? '' : 'hidden'}>
+      <div class="row"><span class="row-label">製作</span>${chips('ai', [['all', '全部'], ['ai', 'AI 製作'], ['other', '未標示 AI']])}</div>
       <div class="row"><span class="row-label">語言</span>${chips('lang', langOpts)}</div>
       <div class="row"><span class="row-label">類型</span>${chips('type', [['all', '全部'], ...Object.entries(TYPE_LABEL)])}</div>
       <div class="row"><span class="row-label">長度</span>${chips('len', LEN_FILTERS.map(([k, l]) => [k, l]))}</div>
@@ -352,7 +356,7 @@ async function renderSettings() {
       <h2>關於</h2>
       <p>本目錄透過 YouTube API Services 取得公開影片資訊，只保存標題、縮圖網址與連結，不下載或轉載影片，影片一律在 YouTube 播放。
       使用本目錄即表示同意 <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">YouTube 服務條款</a>；資料處理請參考 <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google 隱私權政策</a>。
-      本目錄是個人整理，與 YouTube 無關。「AI 短劇」依標題與頻道自動判斷，可能有誤。</p>
+      本目錄是個人整理，與 YouTube 無關。是否為短劇、是否為 AI 製作，都是依標題與頻道自動判斷，可能有誤。</p>
     </section>`;
   document.getElementById('showAge').addEventListener('change', (e) => ((settings.showAge = e.target.checked), store.set('settings', settings)));
   document.getElementById('hant').addEventListener('change', (e) => ((settings.hant = e.target.checked), store.set('settings', settings)));
