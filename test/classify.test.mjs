@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { classifyVideo, genreTags, isDramaPlaylist } from '../pipeline/classify.mjs';
+
+const v = (title, extra = {}) => ({ id: 'x', channelId: 'UC1', title, description: '', duration: 180, ...extra });
+
+test('收錄：標題同時有 AI 與劇情訊號', () => {
+  assert.equal(classifyVideo(v('【AI短劇】霸總的復仇 第1集')).include, true);
+  assert.equal(classifyVideo(v('AI Drama | Shadow Queen Ep 1')).include, true);
+});
+
+test('排除：教學、評測、新聞', () => {
+  for (const t of ['AI短劇怎麼做？教學', 'AI短剧 制作方法 全流程', 'ComfyUI AI drama workflow', 'AI短劇 新聞']) {
+    assert.equal(classifyVideo(v(t)).include, false, t);
+  }
+});
+
+test('排除：沒有 AI 訊號的一般短劇', () => {
+  assert.equal(classifyVideo(v('霸總的復仇 第1集')).include, false);
+});
+
+test('頻道標示 AI 時，標題沒寫 AI 也收錄', () => {
+  const r = classifyVideo(v('霸總的復仇 第1集'), { channel: { title: 'AI短劇工坊', description: '' } });
+  assert.equal(r.include, true);
+});
+
+test('預告標記、過短排除、黑名單', () => {
+  assert.equal(classifyVideo(v('AI短劇 霸總的復仇 預告')).trailer, true);
+  assert.equal(classifyVideo(v('AI短劇 精彩片段', { duration: 20 })).include, false);
+  assert.equal(classifyVideo(v('AI短劇 第1集'), { blockedChannels: ['UC1'] }).include, false);
+  assert.equal(classifyVideo(v('AI短劇 某某劇 第1集'), { blockedWords: ['某某'] }).include, false);
+});
+
+test('合輯：標題含全集且長度 ≥ 20 分鐘', () => {
+  assert.equal(classifyVideo(v('AI短劇 全集 一口氣看完', { duration: 3600 })).compilation, true);
+  assert.equal(classifyVideo(v('AI短劇 全集', { duration: 300 })).compilation, false);
+});
+
+test('題材標籤（繁簡皆可）', () => {
+  assert.deepEqual(genreTags('重生之我是仙尊 修仙'), ['修仙', '重生']);
+  assert.ok(genreTags('霸總的復仇').includes('霸總豪門'));
+  assert.ok(genreTags('Billionaire revenge').includes('復仇逆襲'));
+});
+
+test('播放清單判定', () => {
+  const aiCh = { title: 'AI短劇工坊' };
+  assert.equal(isDramaPlaylist({ title: '霸總的復仇 全集', itemCount: 10 }, aiCh, { known: 10, included: 10 }), true);
+  assert.equal(isDramaPlaylist({ title: 'AI 教學', itemCount: 10 }, aiCh, { known: 10, included: 0 }), false);
+  assert.equal(isDramaPlaylist({ title: '霸總的復仇', itemCount: 1 }, aiCh, { known: 1, included: 1 }), false);
+  assert.equal(isDramaPlaylist({ title: '我的清單', itemCount: 5 }, {}, { known: 5, included: 4 }), true);
+});

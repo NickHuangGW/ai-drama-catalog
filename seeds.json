@@ -1,0 +1,33 @@
+{
+  "_說明": "目錄設定。修改後推送到 GitHub，下次排程就會套用。欄位說明請看 README.md。",
+  "quotaBudget": 3000,
+  "maxSearchCalls": 10,
+  "firstRunLookbackDays": 90,
+  "searchOverlapDays": 1,
+  "promoteMinVideos": 2,
+  "maxTrackedChannels": 150,
+  "maxNewChannelsPerRun": 40,
+  "playlistRefreshDays": 1,
+  "maxPlaylistFetches": 80,
+  "refreshAfterDays": 25,
+  "maxRefreshVideoCalls": 40,
+  "includeLanguages": ["zh-Hant", "zh-Hans", "zh"],
+  "keywords": [
+    { "q": "AI短劇", "relevanceLanguage": "zh-Hant", "enabled": true },
+    { "q": "AI微短劇", "relevanceLanguage": "zh-Hant", "enabled": true },
+    { "q": "AI漫劇", "relevanceLanguage": "zh-Hant", "enabled": true },
+    { "q": "AI短剧", "relevanceLanguage": "zh-Hans", "enabled": true },
+    { "q": "AI微短剧", "relevanceLanguage": "zh-Hans", "enabled": true },
+    { "q": "AI漫剧", "relevanceLanguage": "zh-Hans", "enabled": true },
+    { "q": "AI动态漫", "relevanceLanguage": "zh-Hans", "enabled": true },
+    { "q": "AI短剧 全集", "relevanceLanguage": "zh-Hans", "enabled": true },
+    { "q": "AIGC短剧", "relevanceLanguage": "zh-Hans", "enabled": true },
+    { "q": "AI短劇 全集", "relevanceLanguage": "zh-Hant", "enabled": true },
+    { "q": "AI drama series", "relevanceLanguage": "en", "enabled": false },
+    { "q": "AI short drama", "relevanceLanguage": "en", "enabled": false },
+    { "q": "AI microdrama", "relevanceLanguage": "en", "enabled": false }
+  ],
+  "seedChannels": [],
+  "blockedChannels": [],
+  "blockedWords": []
+}

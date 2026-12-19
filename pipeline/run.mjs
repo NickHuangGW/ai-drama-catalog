@@ -1,0 +1,105 @@
+#!/usr/bin/env node
+// 命令列入口。
+//   node pipeline/run.mjs --out dist                  正式：需要環境變數 YT_API_KEY
+//   node pipeline/run.mjs --out dist --offline        不呼叫 API，只用上一次的 state 重組目錄
+//   node pipeline/run.mjs --out dist --mock           用虛構資料示範，不連網
+// 其他選項：--state <path>（上一次的 state.json，預設 <out>/data/state.json）
+//           --config <path>（預設 seeds.json）  --budget <units>（覆寫本次配額上限）
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { YouTube, Quota } from './youtube.mjs';
+import { update, emptyState } from './update.mjs';
+import { assemble } from './assemble.mjs';
+import { t2sMap } from './text.mjs';
+import { GENRES } from './classify.mjs';
+import { mockFetch } from './mock.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function parseArgs(argv) {
+  const a = { out: 'dist', offline: false, mock: false };
+  for (let i = 0; i < argv.length; i++) {
+    const k = argv[i];
+    if (k === '--offline') a.offline = true;
+    else if (k === '--mock') a.mock = true;
+    else if (k.startsWith('--')) a[k.slice(2)] = argv[++i];
+  }
+  return a;
+}
+
+function readJson(p, fallback) {
+  try {
+    return JSON.parse(fs.readFileSync(p, 'utf8'));
+  } catch {
+    return fallback;
+  }
+}
+
+function copyDir(src, dst) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, e.name), d = path.join(dst, e.name);
+    if (e.isDirectory()) copyDir(s, d);
+    else fs.copyFileSync(s, d);
+  }
+}
+
+export async function main(argv = process.argv.slice(2)) {
+  const args = parseArgs(argv);
+  const out = path.resolve(args.out);
+  const config = readJson(path.resolve(args.config ?? path.join(ROOT, 'seeds.json')), null);
+  if (!config) throw new Error('讀不到設定檔 seeds.json');
+  const statePath = path.resolve(args.state ?? path.join(out, 'data', 'state.json'));
+  const state = args.mock ? emptyState() : readJson(statePath, emptyState());
+  const budget = Number(args.budget ?? config.quotaBudget ?? 3000);
+  const quota = new Quota(budget);
+  const mode = args.mock ? 'mock' : args.offline ? 'offline' : 'online';
+  let summary = null;
+
+  console.log(`模式：${mode}；上次執行：${state.lastRun ?? '（無）'}；配額上限：${budget} units`);
+  if (mode !== 'offline') {
+    const key = mode === 'mock' ? 'MOCK' : process.env.YT_API_KEY;
+    if (!key) {
+      console.error('找不到環境變數 YT_API_KEY。請先設定（見 README.md），或改用 --mock / --offline。');
+      process.exitCode = 2;
+      return;
+    }
+    const fetchImpl = mode === 'mock' ? mockFetch() : globalThis.fetch;
+    const yt = new YouTube({ key, quota, fetchImpl, log: args.verbose ? console.log : () => {} });
+    const now = mode === 'mock' ? Date.parse('2026-12-01T12:00:00Z') : Date.now();
+    summary = await update(state, config, { yt, fetchImpl, now, log: console.log });
+  }
+
+  const { series, stats } = assemble(state, config);
+  const generatedAt = new Date().toISOString();
+  const catalog = {
+    version: 1,
+    generatedAt,
+    source: 'YouTube Data API v3',
+    demo: mode === 'mock',
+    genres: GENRES.map(([name]) => name),
+    series,
+  };
+  const meta = { generatedAt, mode, quotaUsed: quota.used, quotaBudget: budget, calls: quota.calls, summary, stats };
+
+  // 輸出：網站檔案 + 資料
+  copyDir(path.join(ROOT, 'web'), out);
+  fs.mkdirSync(path.join(out, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(out, 'data', 'catalog.json'), JSON.stringify(catalog));
+  fs.writeFileSync(path.join(out, 'data', 'meta.json'), JSON.stringify(meta, null, 2));
+  fs.writeFileSync(path.join(out, 'data', 'state.json'), JSON.stringify(state));
+  fs.writeFileSync(path.join(out, 't2s.json'), JSON.stringify(Object.fromEntries(t2sMap())));
+
+  console.log(`完成：${stats.series} 部劇、${stats.episodes} 集、${stats.channels} 個頻道（已知影片 ${stats.videosKnown}）`);
+  console.log(`配額用量：${quota.used} / ${budget} units ${JSON.stringify(quota.calls)}`);
+  if (summary) console.log(`摘要：${JSON.stringify(summary)}`);
+  return { catalog, meta, state };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((e) => {
+    console.error(`執行失敗：${e.message}`);
+    process.exitCode = 1;
+  });
+}

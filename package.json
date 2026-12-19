@@ -1,0 +1,18 @@
+{
+  "name": "ai-drama-catalog",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "YouTube AI 短劇搜尋目錄：資料管線 + PWA",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test test/",
+    "build": "node pipeline/run.mjs --out dist",
+    "build:offline": "node pipeline/run.mjs --out dist --offline",
+    "demo": "node pipeline/run.mjs --out dist --mock",
+    "serve": "node scripts/serve.mjs dist 8080"
+  },
+  "dependencies": {
+    "opencc-js": "1.4.2"
+  }
+}

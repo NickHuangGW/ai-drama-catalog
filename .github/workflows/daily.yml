@@ -1,0 +1,88 @@
+name: 每日更新目錄
+
+on:
+  schedule:
+    - cron: '0 9 * * *' # 每天 UTC 09:00＝台灣時間 17:00（YouTube 配額在太平洋時間午夜重置）
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'online＝呼叫 YouTube API；offline＝只用上次資料重建網站；mock＝示範資料'
+        type: choice
+        options: [online, offline, mock]
+        default: online
+  push:
+    branches: [main]
+    paths: ['web/**', 'pipeline/**', 'seeds.json', 'package*.json']
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+      - id: pages
+        uses: actions/configure-pages@v5
+
+      - name: 取得上一次的資料（state.json）
+        run: |
+          mkdir -p dist/data
+          curl -fsSL "${{ steps.pages.outputs.base_url }}/data/state.json" -o dist/data/state.json \
+            || { rm -f dist/data/state.json; echo "沒有舊資料（第一次執行）"; }
+
+      - name: 決定模式
+        id: mode
+        env:
+          YT_API_KEY: ${{ secrets.YT_API_KEY }}
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          MODE="$INPUT_MODE"
+          if [ -z "$MODE" ]; then
+            if [ "${{ github.event_name }}" = "push" ]; then MODE=offline; else MODE=online; fi
+          fi
+          if [ "$MODE" = online ] && [ -z "$YT_API_KEY" ]; then
+            echo "::error::尚未設定 Secret「YT_API_KEY」（Settings → Secrets and variables → Actions）"
+            exit 1
+          fi
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+
+      - name: 建置目錄（${{ steps.mode.outputs.mode }}）
+        env:
+          YT_API_KEY: ${{ secrets.YT_API_KEY }}
+        run: |
+          case "${{ steps.mode.outputs.mode }}" in
+            online)  node pipeline/run.mjs --out dist ;;
+            offline) node pipeline/run.mjs --out dist --offline ;;
+            mock)    node pipeline/run.mjs --out dist --mock ;;
+          esac
+
+      - name: 本次結果
+        run: cat dist/data/meta.json
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

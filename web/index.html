@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>AI 短劇目錄</title>
+  <meta name="description" content="整理 YouTube 上的 AI 短劇，搜尋、篩選後到 YouTube 觀看。">
+  <meta name="theme-color" content="#14161c">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/">AI 短劇目錄</a>
+    <span id="dataBadge" class="badge" hidden></span>
+  </header>
+
+  <main id="app" aria-live="polite">
+    <p class="empty">載入中…</p>
+  </main>
+
+  <nav class="tabbar" aria-label="主要">
+    <a href="#/" data-tab="home"><span class="ico" aria-hidden="true">⌕</span>探索</a>
+    <a href="#/fav" data-tab="fav"><span class="ico" aria-hidden="true">☆</span>收藏</a>
+    <a href="#/history" data-tab="history"><span class="ico" aria-hidden="true">↺</span>紀錄</a>
+    <a href="#/settings" data-tab="settings"><span class="ico" aria-hidden="true">⚙</span>設定</a>
+  </nav>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>
