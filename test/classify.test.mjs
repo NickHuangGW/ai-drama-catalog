@@ -59,3 +59,9 @@ test('題材標籤不受說明欄固定 #標籤 影響', async () => {
   assert.deepEqual(series[0].tags, ['末世']);
   assert.ok(!series[0].q.includes('修仙'));
 });
+
+test('aiImpliedWords：「漫劇」本身就算 AI 作品', () => {
+  const v = { id: 'x', channelId: 'C', title: '全民求生 第1集 漫劇', description: '', duration: 600 };
+  assert.equal(classifyVideo(v).include, false);
+  assert.equal(classifyVideo(v, { aiImpliedWords: ['漫剧'] }).include, true);
+});

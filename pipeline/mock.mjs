@@ -75,7 +75,7 @@ export function mockFetch(data = mockData()) {
         return json({ items: p.get('id').split(',').map((id) => byVid.get(id)).filter(Boolean) });
       case 'channels':
         return json({
-          items: p.get('id').split(',').map((id) => data.channels.find((c) => c.id === id)).filter(Boolean).map((c) => ({
+          items: (p.get('forHandle') ? [p.get('forHandle') === '@demoA' ? data.channels[0].id : 'none'] : p.get('id').split(',')).map((id) => data.channels.find((c) => c.id === id)).filter(Boolean).map((c) => ({
             id: c.id,
             snippet: { title: c.title, description: c.description, thumbnails: { default: { url: '' } } },
             statistics: { subscriberCount: '1000' },

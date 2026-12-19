@@ -88,9 +88,9 @@ test('完整流程（模擬資料）：劇、集、去雜訊', async () => {
   for (const id of ['mA_tut', 'mA_tr', 'mC_vlog', 'mD_1']) assert.ok(!all.includes(id), id);
   // 每支影片只屬於一部劇
   assert.equal(new Set(all).size, all.length);
-  // 配額：2 次搜尋 = 200，其餘都是 1 unit 的呼叫
-  assert.equal(quota.calls.search, 2);
-  assert.ok(quota.used < 300);
+    // 第一次執行：2 個關鍵字依日期＋2 個依觀看數（深度搜尋），其餘呼叫都是 1 unit
+  assert.equal(quota.calls.search, 4);
+  assert.ok(quota.used < 500);
   assert.equal(summary.stoppedByQuota, false);
 });
 
@@ -163,4 +163,31 @@ test('同一部劇的播放清單：劇名取自影片標題', () => {
   assert.equal(series.length, 1);
   assert.equal(series[0].playlistId, 'PL2');
   assert.equal(series[0].title, '霸總的復仇');
+});
+
+test('回填：追蹤頻道逐頁抓上傳清單，非劇影片只留 id 不再重抓', async () => {
+  const fetchImpl = mockFetch();
+  const state = emptyState();
+  await update(state, config, { yt: new YouTube({ key: 'k', quota: new Quota(3000), fetchImpl }), fetchImpl, now: NOW, log: () => {} });
+  const tracked = Object.values(state.channels).filter((c) => c.tracked);
+  assert.ok(tracked.length > 0);
+  assert.ok(tracked.every((c) => c.backfillDone));
+  assert.ok(state.skipped.mA_tut, '教學影片只留 id');
+  assert.ok(!state.videos.mA_tut);
+  // 第二次：RSS 又看到同樣的影片，不應再呼叫 videos.list
+  const q2 = new Quota(3000);
+  await update(state, config, { yt: new YouTube({ key: 'k', quota: q2, fetchImpl }), fetchImpl, now: NOW + 86400000, log: () => {} });
+  assert.equal(q2.calls.videos ?? 0, 0);
+});
+
+test('種子頻道可用 @代號，且只查一次', async () => {
+  const fetchImpl = mockFetch();
+  const cfg = { ...config, keywords: [], seedChannels: [{ handle: '@demoA', seedAi: true }, { handle: '@nobody' }] };
+  const state = emptyState();
+  await update(state, cfg, { yt: new YouTube({ key: 'k', quota: new Quota(3000), fetchImpl }), fetchImpl, now: NOW, log: () => {} });
+  const id = state.handles['@demoa'];
+  assert.ok(id && state.channels[id].tracked && state.channels[id].seedAi);
+  const q2 = new Quota(3000);
+  await update(state, cfg, { yt: new YouTube({ key: 'k', quota: q2, fetchImpl }), fetchImpl, now: NOW + 86400000, log: () => {} });
+  assert.ok((q2.calls.channels ?? 0) <= 1); // 只剩查不到的 @nobody 會再查
 });

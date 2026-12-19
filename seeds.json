@@ -1,33 +1,157 @@
 {
   "_說明": "目錄設定。修改後推送到 GitHub，下次排程就會套用。欄位說明請看 README.md。",
-  "quotaBudget": 3000,
-  "maxSearchCalls": 10,
+  "quotaBudget": 8000,
+  "maxSearchCalls": 18,
   "firstRunLookbackDays": 90,
   "searchOverlapDays": 1,
-  "promoteMinVideos": 2,
-  "maxTrackedChannels": 150,
+  "deepSearchEveryDays": 7,
+  "deepSearchKeywords": 8,
+  "deepSearchPages": 3,
+  "deepSearchLookbackDays": 365,
+  "promoteMinVideos": 1,
+  "maxTrackedChannels": 500,
+  "maxNewTrackedPerRun": 80,
   "maxNewChannelsPerRun": 400,
-  "playlistRefreshDays": 1,
-  "maxPlaylistFetches": 80,
+  "backfillPagesPerRun": 120,
+  "backfillPagesPerChannel": 4,
+  "playlistRefreshDays": 3,
+  "maxPlaylistFetches": 120,
   "refreshAfterDays": 25,
   "maxRefreshVideoCalls": 40,
-  "includeLanguages": ["zh-Hant", "zh-Hans", "zh"],
-  "keywords": [
-    { "q": "AI短劇", "relevanceLanguage": "zh-Hant", "enabled": true },
-    { "q": "AI微短劇", "relevanceLanguage": "zh-Hant", "enabled": true },
-    { "q": "AI漫劇", "relevanceLanguage": "zh-Hant", "enabled": true },
-    { "q": "AI短剧", "relevanceLanguage": "zh-Hans", "enabled": true },
-    { "q": "AI微短剧", "relevanceLanguage": "zh-Hans", "enabled": true },
-    { "q": "AI漫剧", "relevanceLanguage": "zh-Hans", "enabled": true },
-    { "q": "AI动态漫", "relevanceLanguage": "zh-Hans", "enabled": true },
-    { "q": "AI短剧 全集", "relevanceLanguage": "zh-Hans", "enabled": true },
-    { "q": "AIGC短剧", "relevanceLanguage": "zh-Hans", "enabled": true },
-    { "q": "AI短劇 全集", "relevanceLanguage": "zh-Hant", "enabled": true },
-    { "q": "AI drama series", "relevanceLanguage": "en", "enabled": false },
-    { "q": "AI short drama", "relevanceLanguage": "en", "enabled": false },
-    { "q": "AI microdrama", "relevanceLanguage": "en", "enabled": false }
+  "includeLanguages": [
+    "zh-Hant",
+    "zh-Hans",
+    "zh"
   ],
-  "seedChannels": [],
+  "aiImpliedWords": [
+    "漫剧",
+    "动态漫",
+    "AI漫"
+  ],
+  "keywords": [
+    {
+      "q": "AI短劇",
+      "relevanceLanguage": "zh-Hant",
+      "enabled": true
+    },
+    {
+      "q": "AI微短劇",
+      "relevanceLanguage": "zh-Hant",
+      "enabled": true
+    },
+    {
+      "q": "AI漫劇",
+      "relevanceLanguage": "zh-Hant",
+      "enabled": true
+    },
+    {
+      "q": "AI短剧",
+      "relevanceLanguage": "zh-Hans",
+      "enabled": true
+    },
+    {
+      "q": "AI微短剧",
+      "relevanceLanguage": "zh-Hans",
+      "enabled": true
+    },
+    {
+      "q": "AI漫剧",
+      "relevanceLanguage": "zh-Hans",
+      "enabled": true
+    },
+    {
+      "q": "AI动态漫",
+      "relevanceLanguage": "zh-Hans",
+      "enabled": true
+    },
+    {
+      "q": "AI短剧 全集",
+      "relevanceLanguage": "zh-Hans",
+      "enabled": true
+    },
+    {
+      "q": "AIGC短剧",
+      "relevanceLanguage": "zh-Hans",
+      "enabled": true
+    },
+    {
+      "q": "AI短劇 全集",
+      "relevanceLanguage": "zh-Hant",
+      "enabled": true
+    },
+    {
+      "q": "漫剧 一口气看完",
+      "relevanceLanguage": "zh-Hans",
+      "enabled": true
+    },
+    {
+      "q": "漫剧 全集",
+      "relevanceLanguage": "zh-Hans",
+      "enabled": true
+    },
+    {
+      "q": "动态漫 全集",
+      "relevanceLanguage": "zh-Hans",
+      "enabled": true
+    },
+    {
+      "q": "漫劇 一口氣看完",
+      "relevanceLanguage": "zh-Hant",
+      "enabled": true
+    },
+    {
+      "q": "AI漫剧 合集",
+      "relevanceLanguage": "zh-Hans",
+      "enabled": true
+    },
+    {
+      "q": "AI短剧 一口气看完",
+      "relevanceLanguage": "zh-Hans",
+      "enabled": true
+    },
+    {
+      "q": "AI动画短剧",
+      "relevanceLanguage": "zh-Hans",
+      "enabled": true
+    },
+    {
+      "q": "AI短劇 大結局",
+      "relevanceLanguage": "zh-Hant",
+      "enabled": true
+    },
+    {
+      "q": "AI drama series",
+      "relevanceLanguage": "en",
+      "enabled": false
+    },
+    {
+      "q": "AI short drama",
+      "relevanceLanguage": "en",
+      "enabled": false
+    },
+    {
+      "q": "AI microdrama",
+      "relevanceLanguage": "en",
+      "enabled": false
+    }
+  ],
+  "seedChannels": [
+    {
+      "handle": "@YunqueDrama",
+      "seedAi": true,
+      "note": "云阙短剧（使用者推薦）"
+    },
+    {
+      "handle": "@戏外人劇集屋",
+      "seedAi": true,
+      "note": "戏外人劇集屋（使用者推薦）"
+    },
+    {
+      "handle": "@04-te4wu",
+      "seedAi": true,
+      "note": "颜落专属（使用者推薦）"
+    }
+  ],
   "blockedChannels": [],
   "blockedWords": []
 }

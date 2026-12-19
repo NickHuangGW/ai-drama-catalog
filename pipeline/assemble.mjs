@@ -11,6 +11,13 @@ export function channelAiRatios(state) {
     c.n++;
     if (AI_RE.test(fold(v.title))) c.ai++;
   }
+  // 加上已修剪掉的影片統計（prune 時累計在 channel.stats）
+  for (const ch of Object.values(state.channels ?? {})) {
+    if (!ch.stats) continue;
+    const c = (counts[ch.id] ??= { n: 0, ai: 0 });
+    c.n += ch.stats.n;
+    c.ai += ch.stats.ai;
+  }
   const out = {};
   for (const [id, c] of Object.entries(counts)) out[id] = c.n >= 3 ? c.ai / c.n : 0;
   return out;
@@ -29,6 +36,7 @@ export function classifyAll(state, config, dramaPlaylistVideos = new Set()) {
       inDramaPlaylist: dramaPlaylistVideos.has(v.id),
       blockedChannels: config.blockedChannels,
       blockedWords: config.blockedWords,
+      aiImpliedWords: config.aiImpliedWords,
     });
   }
   return out;

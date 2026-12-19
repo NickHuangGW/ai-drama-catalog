@@ -47,6 +47,13 @@ async function load() {
   ]);
   catalog = c;
   t2s = m;
+  for (const s of c.series) {
+    s.titleHant ??= s.title;
+    s.desc ??= '';
+    for (const e of s.episodes) e.t ??= s.title;
+    // 搜尋字串：劇名、頻道、題材、前幾集標題（去掉 #標籤），折疊成簡體小寫
+    s.q ??= fold([s.title, s.titleHant, s.channel.title, s.tags.join(' '), ...s.episodes.slice(0, 3).map((e) => e.t.replace(/#[^\s#]+/g, ' '))].join(' '));
+  }
   byId = new Map(c.series.map((s) => [s.id, s]));
   document.getElementById('dataBadge').hidden = !c.demo;
   document.getElementById('dataBadge').textContent = '示範資料';

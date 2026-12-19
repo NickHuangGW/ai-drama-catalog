@@ -55,7 +55,9 @@ export function classifyVideo(video, opts = {}) {
   const aiTitle = AI_RE.test(title);
   const aiMeta = AI_RE.test(desc) || AI_RE.test(tags);
   const channelAi = ch.ai || (opts.channelAiRatio ?? 0) >= 0.5;
-  const isAI = aiTitle || aiMeta || channelAi || opts.seedAi === true;
+  // aiImpliedWords：本身就代表 AI 製作的字詞（例如「漫劇」「動態漫」）
+  const aiImplied = (opts.aiImpliedWords ?? []).some((w) => w && title.includes(fold(w)));
+  const isAI = aiTitle || aiMeta || aiImplied || channelAi || opts.seedAi === true;
 
   const dramaTitle = DRAMA_RE.test(title);
   const dramaMeta = DRAMA_RE.test(desc) || DRAMA_RE.test(tags);

@@ -18,6 +18,22 @@ import { hash } from './text.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+/** 縮小輸出：搜尋字串改由前端計算、說明去掉 #標籤並截短、單集作品不重複存標題 */
+function compact(s) {
+  const { q, ...rest } = s;
+  rest.desc = (s.desc ?? '').replace(/#[^\s#]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!rest.desc) delete rest.desc;
+  if (!rest.alt) delete rest.alt;
+  if (rest.titleHant === rest.title) delete rest.titleHant;
+  rest.episodes = s.episodes.map((e) => {
+    const o = { v: e.v, d: e.d, p: e.p?.slice(0, 10) };
+    if (e.n != null) o.n = e.n;
+    if (s.episodes.length > 1) o.t = e.t;
+    return o;
+  });
+  return rest;
+}
+
 function parseArgs(argv) {
   const a = { out: 'dist', offline: false, mock: false };
   for (let i = 0; i < argv.length; i++) {
@@ -80,7 +96,7 @@ export async function main(argv = process.argv.slice(2)) {
     source: 'YouTube Data API v3',
     demo: mode === 'mock',
     genres: GENRES.map(([name]) => name),
-    series,
+    series: series.map(compact),
   };
   const meta = { generatedAt, mode, quotaUsed: quota.used, quotaBudget: budget, calls: quota.calls, summary, stats };
 

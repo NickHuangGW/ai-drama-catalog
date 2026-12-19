@@ -93,18 +93,21 @@ npm run serve
 
 | 欄位 | 說明 |
 |---|---|
-| `quotaBudget` | 單次執行最多使用多少 units，到上限就停，已取得的資料照常輸出 |
+| `quotaBudget` | 單次執行最多使用多少 units（預設 8,000，每日免費額度 10,000），到上限就停，已取得的資料照常輸出 |
 | `maxSearchCalls` | 每次最多搜尋幾個關鍵字（每次 100 units） |
 | `keywords` | 搜尋關鍵字。`enabled: false` 代表不搜尋 |
 | `firstRunLookbackDays` | 第一次執行時搜尋最近幾天的熱門影片 |
 | `promoteMinVideos` | 一個頻道有幾支影片被判定為 AI 劇，就開始追蹤（之後用免費的 RSS 偵測新片） |
 | `maxTrackedChannels` | 最多追蹤幾個頻道 |
-| `seedChannels` | 一定要追蹤的頻道，例如 `{"id": "UCxxxx", "seedAi": true}`。`seedAi: true` 代表這個頻道全是 AI 作品，標題沒寫 AI 也收錄 |
+| `seedChannels` | 一定要追蹤的頻道。可以填頻道 ID 或 YouTube 網址裡的 @代號，例如 `{"handle": "@YunqueDrama", "seedAi": true}`。`seedAi: true` 代表這個頻道全是 AI 作品，標題沒寫 AI 也收錄 |
+| `aiImpliedWords` | 標題出現就視為 AI 作品的字詞（預設：漫劇、動態漫） |
+| `deepSearch…` | 每隔幾天依觀看數往前翻幾頁搜尋，挖出較舊的熱門作品與新頻道 |
+| `backfillPagesPerRun` | 每次最多往回抓幾頁追蹤頻道的上傳清單（每頁 50 支、1 unit），幾天內會把整個頻道補齊 |
 | `blockedChannels` / `blockedWords` | 黑名單：頻道 ID，以及標題含有就排除的字詞 |
 | `includeLanguages` | 收錄的語言：`zh-Hant`、`zh-Hans`、`zh`（無法判斷繁簡）、`en`、`ja`、`ko` |
 | `refreshAfterDays` | 影片資料超過幾天就重新取得（YouTube 開發者政策要求 30 天內刷新或刪除） |
 
-每次執行的配額大約是：搜尋 10 × 100 ＝ 1,000，加上頻道、播放清單和影片細節約數百 units，合計約 1,200–2,500。
+每次執行的配額大約是：平日搜尋 18 × 100 ＝ 1,800，加上回填、播放清單和影片細節約 500–800，合計約 2,500；每週一次的深度搜尋日再多約 2,400。
 
 ---
 

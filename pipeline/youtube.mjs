@@ -62,13 +62,21 @@ export class YouTube {
   }
 
   /** search.list：回傳 [{videoId, channelId}] */
-  async searchVideos({ q, order = 'date', publishedAfter, relevanceLanguage, regionCode, maxResults = 50 }) {
+  async searchVideos({ q, order = 'date', publishedAfter, relevanceLanguage, regionCode, maxResults = 50, pageToken }) {
     const data = await this.call('search', {
-      part: 'snippet', type: 'video', q, order, publishedAfter, relevanceLanguage, regionCode, maxResults, safeSearch: 'none',
+      part: 'snippet', type: 'video', q, order, publishedAfter, relevanceLanguage, regionCode, maxResults, safeSearch: 'none', pageToken,
     });
-    return (data.items ?? [])
+    const items = (data.items ?? [])
       .filter((it) => it.id?.videoId)
       .map((it) => ({ videoId: it.id.videoId, channelId: it.snippet?.channelId }));
+    items.nextPageToken = data.nextPageToken ?? null;
+    return items;
+  }
+
+  /** playlistItems.list 單頁：回傳 { ids, next } */
+  async playlistPage(playlistId, pageToken) {
+    const data = await this.call('playlistItems', { part: 'contentDetails', playlistId, maxResults: 50, pageToken });
+    return { ids: (data.items ?? []).map((it) => it.contentDetails?.videoId).filter(Boolean), next: data.nextPageToken ?? null };
   }
 
   /** videos.list：每次 50 支，回傳正規化後的影片物件 */
@@ -100,6 +108,21 @@ export class YouTube {
       }
     }
     return out;
+  }
+
+  /** channels.list forHandle：用 @代號 查頻道（1 unit） */
+  async channelByHandle(handle) {
+    const data = await this.call('channels', { part: 'snippet,statistics,contentDetails', forHandle: handle.replace(/^@?/, '@') });
+    const it = data.items?.[0];
+    if (!it) return null;
+    return {
+      id: it.id,
+      title: it.snippet?.title ?? '',
+      description: (it.snippet?.description ?? '').slice(0, 300),
+      thumb: it.snippet?.thumbnails?.default?.url ?? '',
+      subs: Number(it.statistics?.subscriberCount ?? 0),
+      uploads: it.contentDetails?.relatedPlaylists?.uploads ?? null,
+    };
   }
 
   /** playlists.list：某頻道的播放清單 */
