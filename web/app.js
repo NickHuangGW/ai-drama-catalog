@@ -116,7 +116,18 @@ function filtered() {
     if (ui.genre !== 'all' && !s.tags.includes(ui.genre)) return false;
     return terms.every((t) => s.q.includes(t));
   });
-  return list.sort(SORTS[ui.sort]?.[1] ?? SORTS.updated[1]);
+  list.sort(SORTS[ui.sort]?.[1] ?? SORTS.updated[1]);
+  if (!terms.length) return list;
+  // 有關鍵字時：劇名吻合的排最前面，其次是頻道名稱，最後是集數標題或題材
+  const rank = (s) => {
+    const t = fold(`${s.title} ${s.titleHant}`);
+    if (terms.every((x) => t.includes(x))) return 0;
+    if (terms.every((x) => fold(s.channel.title).includes(x))) return 1;
+    return 2;
+  };
+  const ranked = list.map((s, i) => [rank(s), i, s]);
+  ranked.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  return ranked.map((x) => x[2]);
 }
 
 function chips(key, options) {

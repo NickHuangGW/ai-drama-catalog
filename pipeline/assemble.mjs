@@ -61,7 +61,8 @@ function makeSeries({ id, name, channel, videos, playlistId, compilation }) {
   if (!playlistId) eps.sort((a, b) => (a.n ?? 1e9) - (b.n ?? 1e9) || String(a.p).localeCompare(String(b.p)));
   const first = videos[0];
   const lang = langOf(videos);
-  const tags = genreTags(name, ...videos.slice(0, 3).map((v) => `${v.title} ${(v.description ?? '').slice(0, 300)}`));
+  // 只看劇名與集數標題：說明欄常貼一大串固定的 #標籤，會讓每部劇都被標上所有題材
+  const tags = genreTags(name, ...videos.slice(0, 5).map((v) => v.title.replace(/#[^\s#]+/g, ' ')));
   const pub = videos.map((v) => v.publishedAt).filter(Boolean).sort();
   const title = name || first.title;
   return {
@@ -183,7 +184,7 @@ export function assemble(state, config = {}) {
 
   // 4. 搜尋字串（折疊後）
   for (const s of out) {
-    s.q = fold([s.title, s.channel.title, s.tags.join(' '), s.episodes.slice(0, 3).map((e) => e.t).join(' ')].join(' '));
+    s.q = fold([s.title, s.channel.title, s.tags.join(' '), s.episodes.slice(0, 3).map((e) => e.t.replace(/#[^\s#]+/g, ' ')).join(' ')].join(' '));
   }
 
   out.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));

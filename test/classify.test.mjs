@@ -49,3 +49,13 @@ test('播放清單判定', () => {
   assert.equal(isDramaPlaylist({ title: '霸總的復仇', itemCount: 1 }, aiCh, { known: 1, included: 1 }), false);
   assert.equal(isDramaPlaylist({ title: '我的清單', itemCount: 5 }, {}, { known: 5, included: 4 }), true);
 });
+
+test('題材標籤不受說明欄固定 #標籤 影響', async () => {
+  const { assemble } = await import('../pipeline/assemble.mjs');
+  const boiler = '#重生 #穿越 #修仙 #霸總 #甜寵';
+  const v = { id: 'a', channelId: 'C', title: 'AI短劇《末日求生》第1集 #末世', description: boiler, duration: 300, publishedAt: '2026-11-01T00:00:00Z' };
+  const v2 = { ...v, id: 'b', title: 'AI短劇《末日求生》第2集 #末世' };
+  const { series } = assemble({ channels: { C: { id: 'C', title: 'AI短劇台' } }, playlists: {}, videos: { a: v, b: v2 } }, {});
+  assert.deepEqual(series[0].tags, ['末世']);
+  assert.ok(!series[0].q.includes('修仙'));
+});
