@@ -130,9 +130,11 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
     const perChannel = config.backfillPagesPerChannel ?? 4;
     const needBackfill = Object.values(state.channels)
       .filter((c) => c.tracked && c.uploads && !c.backfillDone)
-      .sort((a, b) => (newlyTracked.includes(b.id) ? 1 : 0) - (newlyTracked.includes(a.id) ? 1 : 0));
+      // 指定頻道（seed）優先，其次是新追蹤的頻道
+      .sort((a, b) => (b.seed ? 2 : newlyTracked.includes(b.id) ? 1 : 0) - (a.seed ? 2 : newlyTracked.includes(a.id) ? 1 : 0));
     for (const ch of needBackfill) {
-      for (let i = 0; i < perChannel && backfillPages < maxBackfill; i++) {
+      const limit = ch.seed ? (config.backfillPagesPerSeed ?? 20) : perChannel;
+      for (let i = 0; i < limit && backfillPages < maxBackfill + (ch.seed ? limit : 0); i++) {
         if (!yt.quota.canSpend('playlistItems')) break;
         const { ids, next } = await yt.playlistPage(ch.uploads, ch.backfillToken ?? undefined);
         backfillPages++;

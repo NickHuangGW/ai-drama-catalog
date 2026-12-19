@@ -14,6 +14,7 @@
   "maxNewChannelsPerRun": 400,
   "backfillPagesPerRun": 120,
   "backfillPagesPerChannel": 4,
+  "backfillPagesPerSeed": 20,
   "playlistRefreshDays": 3,
   "maxPlaylistFetches": 120,
   "refreshAfterDays": 25,
