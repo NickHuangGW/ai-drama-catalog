@@ -86,6 +86,26 @@ function makeSeries({ id, name, channel, videos, playlistId, compilation }) {
 }
 
 /**
+ * 判斷播放清單是不是「同一部劇」：清單內影片解析出的劇名要大多相同，
+ * 或大多包含清單名稱。成立時回傳 { name }，否則回傳 null。
+ */
+export function playlistCoherence(pl, vids) {
+  const plName = parseTitle(pl.title).name || pl.title;
+  const plKey = seriesKey(plName);
+  const names = vids.map((v) => parseTitle(v.title).name);
+  const keys = names.map(seriesKey);
+  const counts = new Map();
+  keys.forEach((k, i) => k.length >= 2 && counts.set(k, { n: (counts.get(k)?.n ?? 0) + 1, name: names[i] }));
+  const top = [...counts.values()].sort((a, b) => b.n - a.n)[0];
+  if (top && top.n / vids.length >= 0.6) return { name: top.name };
+  if (plKey.length >= 2) {
+    const match = vids.filter((v) => seriesKey(v.title).includes(plKey)).length;
+    if (match / vids.length >= 0.6) return { name: plName };
+  }
+  return null;
+}
+
+/**
  * 組出目錄。config.includeLanguages 為空陣列時不過濾語言。
  * 回傳 { series, stats }
  */
@@ -117,9 +137,10 @@ export function assemble(state, config = {}) {
       .map((id) => state.videos[id])
       .filter((v) => v && !used.has(v.id) && cls[v.id]?.include && !cls[v.id].trailer);
     if (vids.length < 2) continue;
+    const coherent = playlistCoherence(pl, vids);
+    if (!coherent) continue; // 頻道的「綜合」清單（內含多部不同的劇）→ 交給下面依標題分組
     vids.forEach((v) => used.add(v.id));
-    const nameFromPl = parseTitle(pl.title).name || pl.title;
-    series.push(makeSeries({ id: `p_${pl.id}`, name: nameFromPl, channel: state.channels[pl.channelId], videos: vids, playlistId: pl.id }));
+    series.push(makeSeries({ id: `p_${pl.id}`, name: coherent.name, channel: state.channels[pl.channelId], videos: vids, playlistId: pl.id }));
   }
 
   // 2. 其餘影片：合輯自成一部；其他依「頻道＋劇名」分組

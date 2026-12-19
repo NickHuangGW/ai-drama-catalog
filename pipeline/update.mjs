@@ -41,7 +41,7 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
   async function fetchMissingChannels() {
     const known = new Set(Object.keys(state.channels));
     const missing = [...new Set(Object.values(state.videos).map((v) => v.channelId))].filter((id) => id && !known.has(id));
-    const capped = missing.slice(0, config.maxNewChannelsPerRun ?? 40);
+    const capped = missing.slice(0, config.maxNewChannelsPerRun ?? 400);
     if (!capped.length) return;
     for (const c of await yt.channels(capped)) {
       state.channels[c.id] = { ...c, tracked: false, fetchedAt: nowIso };

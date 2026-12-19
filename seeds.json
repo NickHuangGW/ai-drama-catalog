@@ -6,7 +6,7 @@
   "searchOverlapDays": 1,
   "promoteMinVideos": 2,
   "maxTrackedChannels": 150,
-  "maxNewChannelsPerRun": 40,
+  "maxNewChannelsPerRun": 400,
   "playlistRefreshDays": 1,
   "maxPlaylistFetches": 80,
   "refreshAfterDays": 25,

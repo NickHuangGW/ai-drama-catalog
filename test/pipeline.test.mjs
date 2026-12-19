@@ -136,3 +136,31 @@ test('跨頻道同名劇標記 alt', () => {
   assert.equal(series.length, 2);
   assert.ok(series.every((s) => s.alt?.length === 1));
 });
+
+test('綜合播放清單（多部不同的劇）不會被當成一部劇', () => {
+  const mk = (id, title) => ({ id, channelId: 'A', title, description: '', duration: 600, publishedAt: '2026-11-01T00:00:00Z' });
+  const titles = ['《霸總的復仇》第1集', '《重生之千金》第1集', '《修仙歸來》第3集', '《末世求生》第2集'];
+  const vids = titles.map((t, i) => mk(`m${i}`, t));
+  const state = {
+    channels: { A: { id: 'A', title: 'AI短劇工坊' } },
+    playlists: { PL1: { id: 'PL1', channelId: 'A', title: '26年 最熱門 AI短劇', itemCount: 4, items: vids.map((v) => v.id) } },
+    videos: Object.fromEntries(vids.map((v) => [v.id, v])),
+  };
+  const { series } = assemble(state, {});
+  assert.ok(series.every((s) => !s.playlistId));
+  assert.equal(series.length, 4);
+});
+
+test('同一部劇的播放清單：劇名取自影片標題', () => {
+  const mk = (id, title) => ({ id, channelId: 'A', title, description: '', duration: 120, publishedAt: '2026-11-01T00:00:00Z' });
+  const vids = [1, 2, 3].map((n) => mk(`e${n}`, `AI短劇《霸總的復仇》第${n}集｜他後悔了`));
+  const state = {
+    channels: { A: { id: 'A', title: 'AI短劇工坊' } },
+    playlists: { PL2: { id: 'PL2', channelId: 'A', title: '精選短劇', itemCount: 3, items: vids.map((v) => v.id) } },
+    videos: Object.fromEntries(vids.map((v) => [v.id, v])),
+  };
+  const { series } = assemble(state, {});
+  assert.equal(series.length, 1);
+  assert.equal(series[0].playlistId, 'PL2');
+  assert.equal(series[0].title, '霸總的復仇');
+});
