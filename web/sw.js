@@ -1,5 +1,5 @@
 // Service Worker：介面檔案離線可用；目錄資料「網路優先、失敗時用快取」。
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 't2s.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -29,16 +29,16 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
-  // 介面：快取優先，背景更新
+  // 介面：網路優先（更新立即生效），離線時用快取
   e.respondWith(
-    caches.match(e.request).then((hit) => {
-      const net = fetch(e.request)
-        .then((res) => {
-          if (res.ok) caches.open(`shell-${VERSION}`).then((c) => c.put(e.request, res.clone()));
-          return res;
-        })
-        .catch(() => hit);
-      return hit || net;
-    }),
+    fetch(e.request)
+      .then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(`shell-${VERSION}`).then((c) => c.put(e.request, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(e.request)),
   );
 });

@@ -30,7 +30,11 @@ const store = {
 const settings = Object.assign({ showAge: false, hant: true }, store.get('settings', {}));
 let favs = store.get('favs', {}); // { seriesId: addedAt }
 let watched = store.get('history', {}); // { seriesId: { ep, v, at } }
-const ui = Object.assign({ q: '', lang: 'all', type: 'all', len: 'all', genre: 'all', sort: 'updated' }, store.get('ui', {}));
+const ui = Object.assign({ lang: 'all', type: 'all', len: 'all', genre: 'all', sort: 'updated' }, store.get('ui', {}), { q: '' });
+const saveUi = () => store.set('ui', { ...ui, q: '' });
+const FILTER_KEYS = ['lang', 'type', 'len', 'genre'];
+const activeFilters = () => FILTER_KEYS.filter((k) => ui[k] !== 'all').length;
+let filtersOpen = false;
 let shown = PAGE;
 
 // ---------- 資料 ----------
@@ -132,7 +136,11 @@ function renderHome() {
       <input id="q" type="search" enterkeyhint="search" placeholder="搜尋劇名、頻道、題材（簡繁皆可）" value="${esc(ui.q)}" autocomplete="off">
       <button type="button" id="clearQ" aria-label="清除" ${ui.q ? '' : 'hidden'}>✕</button>
     </form>
-    <div class="filters">
+    <div class="filterbar">
+      <button type="button" class="chip" id="toggleFilters" aria-expanded="${filtersOpen}">篩選${activeFilters() ? `（${activeFilters()}）` : ''} ${filtersOpen ? '▴' : '▾'}</button>
+      <button type="button" class="chip" id="resetFilters" ${activeFilters() ? '' : 'hidden'}>清除篩選</button>
+    </div>
+    <div class="filters" id="filters" ${filtersOpen ? '' : 'hidden'}>
       <div class="row"><span class="row-label">語言</span>${chips('lang', langOpts)}</div>
       <div class="row"><span class="row-label">類型</span>${chips('type', [['all', '全部'], ...Object.entries(TYPE_LABEL)])}</div>
       <div class="row"><span class="row-label">長度</span>${chips('len', LEN_FILTERS.map(([k, l]) => [k, l]))}</div>
@@ -147,35 +155,50 @@ function renderHome() {
 
   const q = document.getElementById('q');
   let t;
-  q.addEventListener('input', () => {
+  const applyQuery = () => {
     clearTimeout(t);
     t = setTimeout(() => {
+      if (q.value === ui.q) return;
       ui.q = q.value;
       shown = PAGE;
-      store.set('ui', ui);
       document.getElementById('clearQ').hidden = !ui.q;
       renderResults();
-    }, 150);
+    }, 120);
+  };
+  // 手機中文輸入法選字時，部分鍵盤只在 compositionend／change 才送出最終文字
+  for (const ev of ['input', 'compositionend', 'change', 'search', 'keyup']) q.addEventListener(ev, applyQuery);
+  document.getElementById('searchForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    ui.q = q.value;
+    renderResults();
+    q.blur();
+    document.getElementById('count').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
-  document.getElementById('searchForm').addEventListener('submit', (e) => (e.preventDefault(), q.blur()));
+  document.getElementById('toggleFilters').addEventListener('click', () => {
+    filtersOpen = !filtersOpen;
+    renderHome();
+  });
+  document.getElementById('resetFilters').addEventListener('click', resetFilters);
   document.getElementById('clearQ').addEventListener('click', () => {
     q.value = ui.q = '';
-    store.set('ui', ui);
     document.getElementById('clearQ').hidden = true;
     renderResults();
   });
   document.getElementById('sort').addEventListener('change', (e) => {
     ui.sort = e.target.value;
     shown = PAGE;
-    store.set('ui', ui);
+    saveUi();
     renderResults();
   });
   $app.querySelectorAll('.chip').forEach((b) =>
     b.addEventListener('click', () => {
       ui[b.dataset.k] = b.dataset.v;
       shown = PAGE;
-      store.set('ui', ui);
+      saveUi();
       $app.querySelectorAll(`.chip[data-k="${b.dataset.k}"]`).forEach((x) => x.setAttribute('aria-pressed', x === b));
+      const n = activeFilters();
+      document.getElementById('toggleFilters').textContent = `篩選${n ? `（${n}）` : ''} ▴`;
+      document.getElementById('resetFilters').hidden = !n;
       renderResults();
     }),
   );
@@ -183,14 +206,16 @@ function renderHome() {
 
 function renderResults() {
   const list = filtered();
-  document.getElementById('count').textContent = `${list.length} 部`;
+  const n = activeFilters();
+  document.getElementById('count').textContent = `${ui.q.trim() ? `「${ui.q.trim()}」` : ''}${list.length} 部${n ? `（套用 ${n} 個篩選）` : ''}`;
   const el = document.getElementById('results');
   if (!catalog.series.length) {
     el.innerHTML = '<p class="empty">目錄還沒有資料。到 GitHub repo 的 Actions 分頁手動執行一次「每日更新目錄」即可。</p>';
     return;
   }
   if (!list.length) {
-    el.innerHTML = '<p class="empty">沒有符合的劇。試試別的關鍵字或放寬篩選。</p>';
+    el.innerHTML = `<p class="empty">沒有符合的劇。${n ? '目前有篩選條件，<button class="chip" id="emptyReset">清除篩選再找</button>' : '試試別的關鍵字。'}</p>`;
+    document.getElementById('emptyReset')?.addEventListener('click', resetFilters);
     return;
   }
   el.innerHTML = `<div class="list">${list.slice(0, shown).map(card).join('')}</div>${list.length > shown ? '<button class="more" id="more">載入更多</button>' : ''}`;
@@ -198,6 +223,18 @@ function renderResults() {
     shown += PAGE;
     renderResults();
   });
+}
+
+function resetFilters() {
+  for (const k of FILTER_KEYS) ui[k] = 'all';
+  shown = PAGE;
+  saveUi();
+  const q = document.getElementById('q')?.value ?? '';
+  renderHome();
+  const input = document.getElementById('q');
+  input.value = ui.q = q;
+  document.getElementById('clearQ').hidden = !q;
+  renderResults();
 }
 
 // ---------- 劇集頁 ----------

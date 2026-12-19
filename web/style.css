@@ -148,3 +148,5 @@ main { max-width: 760px; margin: 0 auto; padding: 12px 14px 24px; }
 .tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); }
 .tabbar .ico { font-size: 20px; line-height: 1.1; }
 .tabbar a.on { color: var(--accent); }
+.filterbar { display: flex; gap: 6px; margin-top: 10px; }
+.filters[hidden] { display: none; }
