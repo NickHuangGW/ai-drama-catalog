@@ -46,6 +46,7 @@ function langOf(videos) {
 
 function typeOf(eps, compilation) {
   if (compilation) return 'compilation';
+  if (eps.length === 1 && eps[0].d >= 20 * 60) return 'compilation'; // 整部劇放在一支影片
   return eps.length >= 2 ? 'series' : 'single';
 }
 

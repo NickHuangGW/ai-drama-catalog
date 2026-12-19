@@ -3,7 +3,7 @@ const $app = document.getElementById('app');
 const PAGE = 30;
 
 const LANG_LABEL = { 'zh-Hant': '繁中', 'zh-Hans': '簡中', zh: '中文', en: '英文', ja: '日文', ko: '韓文', other: '其他' };
-const TYPE_LABEL = { series: '多集', single: '單集', compilation: '合輯' };
+const TYPE_LABEL = { series: '多集', single: '單集', compilation: '合輯（整部）' };
 const LEN_FILTERS = [
   ['all', '全部'],
   ['s', '每集 3 分內', (s) => s.avgDuration <= 180],
