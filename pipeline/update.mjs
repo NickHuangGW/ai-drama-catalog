@@ -4,7 +4,7 @@
 //   補舊片：上傳清單 playlistItems.list（1 unit／50 支）
 //   補資料：videos.list 一次 50 支（1 unit）
 //   預算保護：記錄每個太平洋時間日已用多少；每一步都先保留 reserveUnits，不足就略過該步，不讓更新失敗
-import { YouTube, QuotaExceeded, rssVideoIds, COSTS } from './youtube.mjs';
+import { YouTube, QuotaExceeded, rssVideoIds, COSTS, isGone } from './youtube.mjs';
 import { classifyAll } from './assemble.mjs';
 import { isDramaPlaylist } from './classify.mjs';
 import { fold } from './text.mjs';
@@ -46,7 +46,7 @@ async function pool(items, n, fn) {
  */
 export async function update(state, config, { yt, fetchImpl = globalThis.fetch, now = Date.now(), log = console.log, channelList = [] }) {
   const summary = {
-    rssChecked: 0, rssNew: 0, rssErrors: 0, catchUpPages: 0, searched: 0, backfillPages: 0,
+    rssChecked: 0, apiSkipped: 0, rssNew: 0, rssErrors: 0, catchUpPages: 0, searched: 0, backfillPages: 0,
     newVideos: 0, newChannels: 0, newlyTracked: 0, tracked: 0, listed: 0, playlistsFetched: 0,
     refreshed: 0, removed: 0, skippedSteps: [], stoppedByQuota: false,
   };
@@ -194,7 +194,9 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
       let token;
       for (let i = 0; i < (config.rssCatchUpPages ?? 4); i++) {
         if (!afford('playlistItems', 2)) break;
-        const { ids, next } = await yt.playlistPage(ch.uploads, token);
+        let page;
+        try { page = await yt.playlistPage(ch.uploads, token); } catch (e) { if (!isGone(e)) throw e; summary.apiSkipped++; break; }
+        const { ids, next } = page;
         summary.catchUpPages++;
         const reachedOld = ids.some((id) => known(id) && !seenThisRun.has(id));
         addVideoIds(ids);
@@ -286,7 +288,15 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
       const limit = ch.seed ? (config.backfillPagesPerSeed ?? 20) : (config.backfillPagesPerChannel ?? 4);
       for (let i = 0; i < limit && backfillPages < maxBackfill + (ch.seed ? limit : 0); i++) {
         if (!afford('playlistItems', 2)) { summary.skippedSteps.push('backfill'); break; }
-        const { ids, next } = await yt.playlistPage(ch.uploads, ch.backfillToken ?? undefined);
+        let page;
+        try { page = await yt.playlistPage(ch.uploads, ch.backfillToken ?? undefined); } catch (e) {
+          if (!isGone(e)) throw e;
+          summary.apiSkipped++;
+          log(`  略過頻道 ${ch.id} 的上傳清單（${e.reason || e.status}）`);
+          ch.backfillDone = true; ch.backfillToken = null;
+          break;
+        }
+        const { ids, next } = page;
         backfillPages++;
         addVideoIds(ids);
         ch.backfillToken = next;
@@ -306,7 +316,8 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
     for (const ch of trackedAll) {
       if (!olderThan(ch.playlistsCheckedAt, config.playlistRefreshDays ?? 7, now)) continue;
       if (!afford('playlists', 5)) { summary.skippedSteps.push('playlists'); break; }
-      const pls = await yt.channelPlaylists(ch.id, 4);
+      let pls;
+      try { pls = await yt.channelPlaylists(ch.id, 4); } catch (e) { if (!isGone(e)) throw e; summary.apiSkipped++; ch.playlistsCheckedAt = nowIso; continue; }
       ch.playlistsCheckedAt = nowIso;
       for (const pl of pls) {
         const prev = state.playlists[pl.id];
@@ -321,7 +332,13 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
           continue;
         }
         if (plFetches >= (config.maxPlaylistFetches ?? 120) || !afford('playlistItems', 12)) continue;
-        const items = await yt.playlistVideoIds(pl.id, 10);
+        let items;
+        try { items = await yt.playlistVideoIds(pl.id, 10); } catch (e) {
+          if (!isGone(e)) throw e;
+          summary.apiSkipped++;
+          delete state.playlists[pl.id];
+          continue;
+        }
         plFetches++;
         state.playlists[pl.id] = { ...pl, items, fetchedAt: nowIso };
         addVideoIds(items);

@@ -2,6 +2,9 @@
 // API Key 只從參數或環境變數 YT_API_KEY 讀取，絕不寫入日誌或輸出檔。
 import { parseDuration } from './text.mjs';
 
+/** 清單／頻道已刪除、設為私人或無法存取：跳過這一筆即可，不必中止整次執行 */
+export const isGone = (e) => e?.status === 404 || (e?.status === 403 && /notAccessible|forbidden/i.test(e?.reason ?? ''));
+
 export const COSTS = { search: 100, videos: 1, channels: 1, playlists: 1, playlistItems: 1 };
 
 export class QuotaExceeded extends Error {
@@ -61,7 +64,10 @@ export class YouTube {
         this.quota.used = this.quota.limit; // 之後的呼叫都會停下
         throw new QuotaExceeded(`YouTube 回報每日配額已用完（${reason}）`);
       }
-      throw new Error(`YouTube API ${method} 失敗：HTTP ${res.status} ${reason}`);
+      const err = new Error(`YouTube API ${method} 失敗：HTTP ${res.status} ${reason}`);
+      err.status = res.status;
+      err.reason = reason;
+      throw err;
     }
     this.log(`  API ${method} (${COSTS[method]}u) ${safeUrl.replace(BASE, '')}`);
     return res.json();

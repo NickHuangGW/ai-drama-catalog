@@ -111,3 +111,20 @@ test('執行後記下當日用量與各步驟明細', async () => {
   assert.equal(state.quotaHistory.length, 1);
   assert.ok(state.quotaHistory[0].bySteps.search > 0);
 });
+
+test('清單 404（已刪除／私人）只略過那一個，不會中止整次執行', async () => {
+  const data = mockData();
+  const [A, B] = data.channels;
+  const inner = mockFetch(data);
+  const fetchImpl = async (url, ...rest) => {
+    if (String(url).includes('playlistItems') && String(url).includes(`playlistId=${A.uploads}`)) {
+      return new Response(JSON.stringify({ error: { errors: [{ reason: 'playlistNotFound' }] } }), { status: 404 });
+    }
+    return inner(url, ...rest);
+  };
+  const state = emptyState();
+  const { summary } = await run(state, { ...base, keywords: [] }, 8000, { fetchImpl, channelList: [{ id: A.id }, { id: B.id }] });
+  assert.ok(summary.apiSkipped >= 1);
+  assert.equal(state.channels[A.id].backfillDone, true);
+  assert.ok(Object.values(state.videos).some((v) => v.channelId === B.id));
+});
