@@ -129,9 +129,10 @@ async function loadDetail(s) {
   const shard = await detailCache.get(key);
   const d = shard.series[s.id];
   if (!d) throw new Error('找不到詳情');
+  // 索引裡的劇名可能截短：換成詳情裡的完整劇名（繁體與原文相同時一起換）
+  const sameHant = s.titleHant === s.title;
   Object.assign(s, { desc: '', playlistId: null, alt: [] }, d);
-  s.titleHant = d.titleHant ?? (d.title && s.titleHant === s.title ? d.title : s.titleHant);
-  s.title = d.title ?? s.title;
+  if (d.title && sameHant && !d.titleHant) s.titleHant = d.title;
   for (const e of s.episodes) e.t ??= s.title;
   return s;
 }
