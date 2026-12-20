@@ -3,7 +3,7 @@
 整理 YouTube 上的 AI 短劇，可以搜尋、篩選和收藏，點選後到 YouTube 觀看。
 它由兩部分組成：
 
-- **資料管線**（`pipeline/`，Node.js）：透過 YouTube Data API v3 與頻道 RSS 整理出「劇 → 集」，輸出 `data/catalog.json`。
+- **資料管線**（`pipeline/`，Node.js）：透過 YouTube Data API v3 與頻道 RSS 整理出「劇 → 集」，輸出完整的 `data/catalog.json`（給其他程式用），以及網頁用的分片：`data/top.json`（首屏，約 25 KB）、`data/index.json`（全部劇的列表欄位，背景載入）、`data/search.json`（搜尋補充，第一次搜尋才載入）、`data/d/<n>.json`（集數與說明，進入劇集頁才載入）。格式見 `pipeline/shards.mjs`。
 - **PWA 前端**（`web/`）：純靜態網頁，以手機版面為主，可以加到 Android 主畫面。收藏和觀看紀錄只存在手機上。
 
 GitHub Actions 每天跑一次管線，再把網站部署到 GitHub Pages。API Key 只放在 GitHub Secrets，不會出現在程式碼或網頁裡。

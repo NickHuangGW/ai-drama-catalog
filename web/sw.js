@@ -1,5 +1,6 @@
 // Service Worker：介面檔案離線可用；目錄資料「網路優先、失敗時用快取」。
-const VERSION = 'v2';
+// v3：目錄改成分片（top／index／search／d/<n>），版本號放在網址 ?v=；同一個檔案只留最新一版的快取。
+const VERSION = 'v3';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 't2s.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -21,11 +22,16 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       fetch(e.request)
         .then((res) => {
+          if (!res.ok) return res;
           const copy = res.clone();
-          caches.open(`data-${VERSION}`).then((c) => c.put(e.request, copy));
+          caches.open(`data-${VERSION}`).then(async (c) => {
+            // 同路徑的舊版本（不同 ?v=）刪掉，避免快取越積越多
+            for (const req of await c.keys()) if (new URL(req.url).pathname === url.pathname && req.url !== e.request.url) await c.delete(req);
+            await c.put(e.request, copy);
+          });
           return res;
         })
-        .catch(() => caches.match(e.request)),
+        .catch(async () => (await caches.match(e.request)) ?? (await caches.match(e.request, { ignoreSearch: true }))),
     );
     return;
   }

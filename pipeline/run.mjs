@@ -17,6 +17,7 @@ import { t2sMap } from './text.mjs';
 import { GENRES } from './classify.mjs';
 import { mockFetch } from './mock.mjs';
 import { hash } from './text.mjs';
+import { buildShards } from './shards.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -110,7 +111,14 @@ export async function main(argv = process.argv.slice(2)) {
   const indexPath = path.join(out, 'index.html');
   fs.writeFileSync(indexPath, fs.readFileSync(indexPath, 'utf8').replace('href="style.css"', `href="style.css?v=${ver}"`).replace('src="app.js"', `src="app.js?v=${ver}"`));
   fs.mkdirSync(path.join(out, 'data'), { recursive: true });
+  // 完整目錄（給其他程式用；網頁不再載入它）
   fs.writeFileSync(path.join(out, 'data', 'catalog.json'), JSON.stringify(catalog));
+  // 網頁用的分片：首屏 top.json → 索引 index.json → 搜尋 search.json → 詳情 d/<n>.json
+  fs.rmSync(path.join(out, 'data', 'd'), { recursive: true, force: true });
+  fs.mkdirSync(path.join(out, 'data', 'd'), { recursive: true });
+  const { files, ver: dataVer } = buildShards(catalog);
+  for (const [rel, obj] of Object.entries(files)) fs.writeFileSync(path.join(out, rel), JSON.stringify(obj));
+  meta.dataVer = dataVer;
   fs.writeFileSync(path.join(out, 'data', 'meta.json'), JSON.stringify(meta, null, 2));
   fs.writeFileSync(path.join(out, 'data', 'state.json'), JSON.stringify(state));
   fs.writeFileSync(path.join(out, 't2s.json'), JSON.stringify(Object.fromEntries(t2sMap())));

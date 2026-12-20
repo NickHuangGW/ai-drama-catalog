@@ -1,4 +1,4 @@
-// AI 短劇目錄 PWA：純前端，資料來自 data/catalog.json；收藏與紀錄只存在本機 localStorage。
+// 短劇目錄 PWA：純前端，資料來自 data/ 的分片檔（見下方「資料」）；收藏與紀錄只存在本機 localStorage。
 const $app = document.getElementById('app');
 const PAGE = 30;
 
@@ -37,26 +37,103 @@ const activeFilters = () => FILTER_KEYS.filter((k) => ui[k] !== 'all').length;
 let filtersOpen = false;
 let shown = PAGE;
 
-// ---------- 資料 ----------
+// ---------- 資料（拆檔載入） ----------
+// 1. data/top.json：首頁第一屏（幾十 KB），先顯示
+// 2. data/index.json：全部劇的列表欄位，背景載入；載完才能完整篩選、排序
+// 3. data/search.json：搜尋補充（完整劇名、前幾集標題），第一次搜尋時載入
+// 4. data/d/<n>.json：詳情（集數列表、說明），進入劇集頁才載入
 let catalog = null, byId = new Map(), t2s = {};
+let indexReady = null, searchReady = null, searchLoaded = false;
+const detailCache = new Map();
+
+function decode(data) {
+  const ix = Object.fromEntries(data.cols.map((c, i) => [c, i]));
+  return data.rows.map((r) => {
+    const ch = data.channels[r[ix.ch]] ?? ['', ''];
+    const s = {
+      id: r[ix.id], title: r[ix.title], titleHant: r[ix.titleHant] || r[ix.title], channel: { id: ch[0], title: ch[1] },
+      thumb: r[ix.thumb] || String(r[ix.id]).replace(/^v_/, ''), lang: r[ix.lang], type: r[ix.type], ai: !!r[ix.ai],
+      tags: r[ix.tags].map((i) => data.genres[i]).filter(Boolean), epCount: r[ix.epCount], duration: r[ix.duration], views: r[ix.views],
+      publishedAt: r[ix.publishedAt], updatedAt: r[ix.updatedAt], ageRestricted: !!r[ix.ageRestricted],
+    };
+    s.avgDuration = s.epCount ? s.duration / s.epCount : s.duration;
+    s.q = fold([s.title, s.titleHant, s.channel.title, s.tags.join(' ')].join(' '));
+    return s;
+  });
+}
+
+function setCatalog(data, partial) {
+  const prev = byId;
+  const series = decode(data);
+  // 已載入的詳情保留下來
+  for (const s of series) { const old = prev.get(s.id); if (old?.episodes) Object.assign(s, old, { q: s.q, q2: old.q2 }); }
+  catalog = { ver: data.ver, generatedAt: data.generatedAt, demo: data.demo, genres: data.genres, shards: data.shards, total: data.total, partial, series };
+  byId = new Map(series.map((s) => [s.id, s]));
+  document.getElementById('dataBadge').hidden = !data.demo;
+  document.getElementById('dataBadge').textContent = '示範資料';
+}
+
+const getJson = (url, opts) => fetch(url, opts).then((r) => { if (!r.ok) throw new Error(`${url} HTTP ${r.status}`); return r.json(); });
 
 async function load() {
-  const [c, m] = await Promise.all([
-    fetch('data/catalog.json', { cache: 'no-cache' }).then((r) => r.json()),
-    fetch('t2s.json').then((r) => r.json()).catch(() => ({})),
-  ]);
-  catalog = c;
-  t2s = m;
-  for (const s of c.series) {
-    s.titleHant ??= s.title;
-    s.desc ??= '';
-    for (const e of s.episodes) e.t ??= s.title;
-    // 搜尋字串：劇名、頻道、題材、前幾集標題（去掉 #標籤），折疊成簡體小寫
-    s.q ??= fold([s.title, s.titleHant, s.channel.title, s.tags.join(' '), ...s.episodes.slice(0, 3).map((e) => e.t.replace(/#[^\s#]+/g, ' '))].join(' '));
+  t2s = await getJson('t2s.json').catch(() => ({}));
+  const top = await getJson('data/top.json', { cache: 'no-cache' });
+  setCatalog(top, true);
+  indexReady = getJson(`data/index.json?v=${top.ver}`).then((full) => {
+    setCatalog(full, false);
+    if (searchLoaded) { searchReady = null; searchLoaded = false; if (ui.q.trim()) loadSearch(); }
+    afterIndex();
+  });
+  indexReady.catch(() => {
+    const c = document.getElementById('count');
+    if (c) c.textContent = '完整目錄載入失敗，請重新整理';
+  });
+}
+
+/** 完整索引載入後重繪首頁（輸入中只更新結果，不打斷打字）；其他頁面各自等待索引 */
+function afterIndex() {
+  if (!document.getElementById('results')) return;
+  if (document.activeElement?.id === 'q') renderResults();
+  else {
+    const y = window.scrollY;
+    renderHome();
+    window.scrollTo(0, y);
   }
-  byId = new Map(c.series.map((s) => [s.id, s]));
-  document.getElementById('dataBadge').hidden = !c.demo;
-  document.getElementById('dataBadge').textContent = '示範資料';
+}
+
+function loadSearch() {
+  if (searchReady) return searchReady;
+  searchReady = (indexReady ?? Promise.resolve())
+    .then(() => getJson(`data/search.json?v=${catalog.ver}`))
+    .then((d) => {
+      if (d.ver !== catalog.ver || d.q.length !== catalog.series.length) return; // 版本不同：只用索引搜尋
+      catalog.series.forEach((s, i) => (s.q2 = d.q[i]));
+      searchLoaded = true;
+      if (document.getElementById('results')) renderResults();
+    })
+    .catch(() => {});
+  return searchReady;
+}
+
+function shardOf(id, n) {
+  let h = 0;
+  for (const c of String(id)) h = (h * 31 + c.codePointAt(0)) >>> 0;
+  return h % n;
+}
+
+async function loadDetail(s) {
+  if (s.episodes) return s;
+  const n = shardOf(s.id, catalog.shards);
+  const key = `${catalog.ver}/${n}`;
+  if (!detailCache.has(key)) detailCache.set(key, getJson(`data/d/${n}.json?v=${catalog.ver}`).catch((e) => { detailCache.delete(key); throw e; }));
+  const shard = await detailCache.get(key);
+  const d = shard.series[s.id];
+  if (!d) throw new Error('找不到詳情');
+  Object.assign(s, { desc: '', playlistId: null, alt: [] }, d);
+  s.titleHant = d.titleHant ?? (d.title && s.titleHant === s.title ? d.title : s.titleHant);
+  s.title = d.title ?? s.title;
+  for (const e of s.episodes) e.t ??= s.title;
+  return s;
 }
 
 /** 與管線相同的折疊：NFKC、逐字轉簡體、小寫 */
@@ -115,6 +192,7 @@ function card(s) {
 // ---------- 探索（首頁） ----------
 function filtered() {
   const terms = fold(ui.q).split(' ').filter(Boolean);
+  if (terms.length && !searchLoaded) loadSearch();
   const lenFn = LEN_FILTERS.find(([k]) => k === ui.len)?.[2];
   const list = catalog.series.filter((s) => {
     if (!visible(s)) return false;
@@ -124,7 +202,7 @@ function filtered() {
     if (ui.type !== 'all' && s.type !== ui.type) return false;
     if (lenFn && !lenFn(s)) return false;
     if (ui.genre !== 'all' && !s.tags.includes(ui.genre)) return false;
-    return terms.every((t) => s.q.includes(t));
+    return terms.every((t) => s.q.includes(t) || (s.q2 && s.q2.includes(t)));
   });
   list.sort(SORTS[ui.sort]?.[1] ?? SORTS.updated[1]);
   if (!terms.length) return list;
@@ -229,9 +307,9 @@ function renderHome() {
 function renderResults() {
   const list = filtered();
   const n = activeFilters();
-  document.getElementById('count').textContent = `${ui.q.trim() ? `「${ui.q.trim()}」` : ''}${list.length} 部${n ? `（套用 ${n} 個篩選）` : ''}`;
+  document.getElementById('count').textContent = `${ui.q.trim() ? `「${ui.q.trim()}」` : ''}${list.length} 部${n ? `（套用 ${n} 個篩選）` : ''}${catalog.partial ? `（先顯示部分，完整 ${catalog.total} 部載入中…）` : ui.q.trim() && !searchLoaded ? '（搜尋資料載入中…）' : ''}`;
   const el = document.getElementById('results');
-  if (!catalog.series.length) {
+  if (!catalog.series.length && !catalog.partial) {
     el.innerHTML = '<p class="empty">目錄還沒有資料。到 GitHub repo 的 Actions 分頁手動執行一次「每日更新目錄」即可。</p>';
     return;
   }
@@ -260,8 +338,25 @@ function resetFilters() {
 }
 
 // ---------- 劇集頁 ----------
-function renderSeries(id) {
-  const s = byId.get(id);
+let routeSeq = 0;
+async function renderSeries(id) {
+  const seq = routeSeq;
+  let s = byId.get(id);
+  if (!s && catalog.partial) {
+    $app.innerHTML = '<p class="empty">載入中…</p>';
+    await indexReady?.catch(() => {});
+    if (seq !== routeSeq) return;
+    s = byId.get(id);
+  }
+  if (s && !s.episodes) {
+    if (!$app.querySelector('.hero')) $app.innerHTML = '<p class="empty">載入中…</p>';
+    try { await loadDetail(s); } catch (e) {
+      if (seq !== routeSeq) return;
+      $app.innerHTML = `<a class="back" href="#/">‹ 返回</a><p class="empty">劇集資料載入失敗，請檢查網路後重試。<br><small>${esc(e.message)}</small></p>`;
+      return;
+    }
+    if (seq !== routeSeq) return;
+  }
   if (!s) {
     $app.innerHTML = '<a class="back" href="#/">‹ 返回</a><p class="empty">找不到這部劇，可能已經下架或從目錄移除。</p>';
     return;
@@ -314,8 +409,14 @@ function renderSeries(id) {
 }
 
 // ---------- 收藏／紀錄 ----------
-function renderSaved(kind) {
+async function renderSaved(kind) {
   const isFav = kind === 'fav';
+  if (catalog.partial) {
+    const seq = routeSeq;
+    $app.innerHTML = '<p class="empty">載入中…</p>';
+    await indexReady?.catch(() => {});
+    if (seq !== routeSeq) return;
+  }
   const entries = Object.entries(isFav ? favs : watched)
     .sort((a, b) => cmp(isFav ? b[1] : b[1].at, isFav ? a[1] : a[1].at))
     .map(([id]) => byId.get(id))
@@ -348,7 +449,7 @@ async function renderSettings() {
     <section class="panel">
       <h2>資料</h2>
       <p>目錄更新時間：${esc(catalog.generatedAt ? new Date(catalog.generatedAt).toLocaleString('zh-TW') : '未知')}<br>
-      共 ${catalog.series.length} 部劇、${catalog.series.reduce((n, s) => n + s.epCount, 0)} 集${catalog.demo ? '（示範資料）' : ''}
+      共 ${catalog.total} 部劇${catalog.partial ? '' : `、${catalog.series.reduce((n, s) => n + s.epCount, 0)} 集`}${catalog.demo ? '（示範資料）' : ''}
       ${meta?.quotaUsed != null ? `<br>上次更新使用 API 配額：${meta.quotaUsed} units` : ''}</p>
       <p>收藏 ${Object.keys(favs).length} 部、紀錄 ${Object.keys(watched).length} 部，只存在這支手機的瀏覽器裡。</p>
     </section>
@@ -379,6 +480,7 @@ $app.addEventListener('click', (e) => {
 // ---------- 路由 ----------
 function route() {
   if (!catalog) return;
+  routeSeq++;
   const h = location.hash.replace(/^#/, '') || '/';
   let tab = 'home';
   if (h.startsWith('/s/')) renderSeries(decodeURIComponent(h.slice(3)));
