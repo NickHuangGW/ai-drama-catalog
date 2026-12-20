@@ -16,6 +16,11 @@ export class Quota {
     this.limit = limit;
     this.used = 0;
     this.calls = {};
+    this.step = 'other'; // 目前在哪個步驟花費（盤點用）
+    this.bySteps = {};
+  }
+  get remaining() {
+    return this.limit - this.used;
   }
   canSpend(method) {
     return this.used + COSTS[method] <= this.limit;
@@ -24,6 +29,7 @@ export class Quota {
     if (!this.canSpend(method)) throw new QuotaExceeded(`本次執行的配額上限 ${this.limit} 已用完（${method}）`);
     this.used += COSTS[method];
     this.calls[method] = (this.calls[method] ?? 0) + 1;
+    this.bySteps[this.step] = (this.bySteps[this.step] ?? 0) + COSTS[method];
   }
 }
 

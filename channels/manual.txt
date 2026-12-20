@@ -1,0 +1,5 @@
+# 頻道清單：這裡的頻道一律追蹤（RSS 看新片、第一次會補齊舊片）。
+# 一行一個：頻道網址（https://www.youtube.com/@代號 或 .../channel/UC…）、頻道 ID（UC 開頭）或 @代號。
+# 「#」後面是備註。Google Takeout 的 subscriptions.csv 直接上傳到這個資料夾即可，不用改這個檔。
+# 範例（seeds.json 已經有，這裡不用重複）：
+# https://www.youtube.com/@YunqueDrama  # 云阙短剧

@@ -10,9 +10,13 @@ on:
         type: choice
         options: [online, offline, mock]
         default: online
+      budget:
+        description: '本次最多用多少 units（留空＝每日預算扣掉今天已用的）'
+        required: false
+        default: ''
   push:
     branches: [main]
-    paths: ['web/**', 'pipeline/**', 'seeds.json', 'package*.json']
+    paths: ['web/**', 'pipeline/**', 'seeds.json', 'package*.json', 'channels/**']
 
 permissions:
   contents: read
@@ -63,9 +67,12 @@ jobs:
       - name: 建置目錄（${{ steps.mode.outputs.mode }}）
         env:
           YT_API_KEY: ${{ secrets.YT_API_KEY }}
+          BUDGET: ${{ inputs.budget }}
         run: |
+          EXTRA=''
+          if [[ "$BUDGET" =~ ^[0-9]+$ ]]; then EXTRA="--budget $BUDGET"; fi
           case "${{ steps.mode.outputs.mode }}" in
-            online)  node pipeline/run.mjs --out dist ;;
+            online)  node pipeline/run.mjs --out dist $EXTRA ;;
             offline) node pipeline/run.mjs --out dist --offline ;;
             mock)    node pipeline/run.mjs --out dist --mock ;;
           esac

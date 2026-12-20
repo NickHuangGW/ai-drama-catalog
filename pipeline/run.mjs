@@ -4,12 +4,14 @@
 //   node pipeline/run.mjs --out dist --offline        不呼叫 API，只用上一次的 state 重組目錄
 //   node pipeline/run.mjs --out dist --mock           用虛構資料示範，不連網
 // 其他選項：--state <path>（上一次的 state.json，預設 <out>/data/state.json）
-//           --config <path>（預設 seeds.json）  --budget <units>（覆寫本次配額上限）
+//           --config <path>（預設 seeds.json）  --budget <units>（本次最多用多少；不會超過每日預算扣掉今天已用的）
+//           --channels <dir>（頻道清單資料夾，預設 channels/）
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { YouTube, Quota } from './youtube.mjs';
-import { update, emptyState } from './update.mjs';
+import { update, emptyState, budgetForRun } from './update.mjs';
+import { loadChannelList } from './channels.mjs';
 import { assemble } from './assemble.mjs';
 import { t2sMap } from './text.mjs';
 import { GENRES } from './classify.mjs';
@@ -69,12 +71,14 @@ export async function main(argv = process.argv.slice(2)) {
   if (!config) throw new Error('讀不到設定檔 seeds.json');
   const statePath = path.resolve(args.state ?? path.join(out, 'data', 'state.json'));
   const state = args.mock ? emptyState() : readJson(statePath, emptyState());
-  const budget = Number(args.budget ?? config.quotaBudget ?? 3000);
-  const quota = new Quota(budget);
   const mode = args.mock ? 'mock' : args.offline ? 'offline' : 'online';
+  const now = mode === 'mock' ? Date.parse('2026-12-01T12:00:00Z') : Date.now();
+  const { budget, usedToday, day } = budgetForRun(state, config, now, args.budget);
+  const quota = new Quota(budget);
+  const channelList = loadChannelList(path.resolve(args.channels ?? path.join(ROOT, 'channels')));
   let summary = null;
 
-  console.log(`模式：${mode}；上次執行：${state.lastRun ?? '（無）'}；配額上限：${budget} units`);
+  console.log(`模式：${mode}；上次執行：${state.lastRun ?? '（無）'}；本次可用額度：${budget} units（${day} 太平洋時間已用 ${usedToday}）；頻道清單 ${channelList.length} 個`);
   if (mode !== 'offline') {
     const key = mode === 'mock' ? 'MOCK' : process.env.YT_API_KEY;
     if (!key) {
@@ -84,8 +88,7 @@ export async function main(argv = process.argv.slice(2)) {
     }
     const fetchImpl = mode === 'mock' ? mockFetch() : globalThis.fetch;
     const yt = new YouTube({ key, quota, fetchImpl, log: args.verbose ? console.log : () => {} });
-    const now = mode === 'mock' ? Date.parse('2026-12-01T12:00:00Z') : Date.now();
-    summary = await update(state, config, { yt, fetchImpl, now, log: console.log });
+    summary = await update(state, config, { yt, fetchImpl, now, log: console.log, channelList: mode === 'mock' ? [] : channelList });
   }
 
   const { series, stats } = assemble(state, config);
@@ -98,7 +101,7 @@ export async function main(argv = process.argv.slice(2)) {
     genres: GENRES.map(([name]) => name),
     series: series.map(compact),
   };
-  const meta = { generatedAt, mode, quotaUsed: quota.used, quotaBudget: budget, calls: quota.calls, summary, stats };
+  const meta = { generatedAt, mode, quotaUsed: quota.used, quotaBudget: budget, quotaToday: state.quotaDay ?? null, calls: quota.calls, bySteps: quota.bySteps, summary, stats: { ...stats, trackedChannels: Object.values(state.channels).filter((c) => c.tracked).length, listedChannels: channelList.length } };
 
   // 輸出：網站檔案 + 資料
   copyDir(path.join(ROOT, 'web'), out);
@@ -114,6 +117,7 @@ export async function main(argv = process.argv.slice(2)) {
 
   console.log(`完成：${stats.series} 部劇、${stats.episodes} 集、${stats.channels} 個頻道（已知影片 ${stats.videosKnown}）`);
   console.log(`配額用量：${quota.used} / ${budget} units ${JSON.stringify(quota.calls)}`);
+  console.log(`各步驟用量：${JSON.stringify(quota.bySteps)}`);
   if (summary) console.log(`摘要：${JSON.stringify(summary)}`);
   return { catalog, meta, state };
 }

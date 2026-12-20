@@ -1,5 +1,10 @@
-// 每日更新：搜尋新內容 → 追蹤頻道 → 播放清單 → 影片細節 → 30 天刷新 → 修剪。
-import { YouTube, QuotaExceeded, rssVideoIds } from './youtube.mjs';
+// 每日更新。額度分工：
+//   追新片：所有追蹤中的頻道用官方 RSS（免額度）；RSS 只有最近 15 支，若 15 支全是新的才用上傳清單往回補
+//   找新頻道：少量關鍵字搜尋（search.list 100 units），上限為當日額度的 searchBudgetShare
+//   補舊片：上傳清單 playlistItems.list（1 unit／50 支）
+//   補資料：videos.list 一次 50 支（1 unit）
+//   預算保護：記錄每個太平洋時間日已用多少；每一步都先保留 reserveUnits，不足就略過該步，不讓更新失敗
+import { YouTube, QuotaExceeded, rssVideoIds, COSTS } from './youtube.mjs';
 import { classifyAll } from './assemble.mjs';
 import { isDramaPlaylist } from './classify.mjs';
 import { fold } from './text.mjs';
@@ -14,24 +19,68 @@ export function emptyState() {
 const iso = (t) => new Date(t).toISOString();
 const olderThan = (when, days, now) => !when || now - Date.parse(when) > days * DAY;
 
+/** YouTube 配額以太平洋時間午夜重置：回傳 YYYY-MM-DD */
+export function pacificDay(now) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date(now));
+}
+
+/** 本次可用額度＝每日預算 − 今天（太平洋時間）已用；--budget 只能再往下調 */
+export function budgetForRun(state, config, now, override) {
+  const day = pacificDay(now);
+  const usedToday = state.quotaDay?.day === day ? state.quotaDay.used : 0;
+  const daily = config.quotaBudget ?? 8000;
+  const cap = override != null && Number.isFinite(Number(override)) ? Math.min(Number(override), daily) : daily;
+  return { budget: Math.max(0, cap - usedToday), usedToday, day };
+}
+
+async function pool(items, n, fn) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (i < items.length) await fn(items[i++]);
+  }));
+}
+
 /**
  * 更新 state（就地修改）。回傳本次的日誌摘要。
- * deps: { yt: YouTube, fetchImpl, now: number, log }
+ * deps: { yt, fetchImpl, now, log, channelList: [{id?|handle?, title}] }
  */
-export async function update(state, config, { yt, fetchImpl = globalThis.fetch, now = Date.now(), log = console.log }) {
-  const summary = { backfillPages: 0, searched: 0, newVideos: 0, newChannels: 0, tracked: 0, playlistsFetched: 0, refreshed: 0, removed: 0, rssErrors: 0, stoppedByQuota: false };
+export async function update(state, config, { yt, fetchImpl = globalThis.fetch, now = Date.now(), log = console.log, channelList = [] }) {
+  const summary = {
+    rssChecked: 0, rssNew: 0, rssErrors: 0, catchUpPages: 0, searched: 0, backfillPages: 0,
+    newVideos: 0, newChannels: 0, newlyTracked: 0, tracked: 0, listed: 0, playlistsFetched: 0,
+    refreshed: 0, removed: 0, skippedSteps: [], stoppedByQuota: false,
+  };
+  const q = yt.quota;
+  const reserve = config.reserveUnits ?? 300;
+  // 扣掉某次呼叫後仍保有保留額度才花
+  const afford = (method, n = 1) => q.remaining - COSTS[method] * n >= reserve;
   const pendingVideos = new Set();
+  const seenThisRun = new Set();
   const nowIso = iso(now);
+  const known = (id) => state.videos[id] || state.skipped?.[id];
 
   const addVideoIds = (ids) => {
-    for (const id of ids) if (!state.videos[id] && !state.skipped?.[id]) pendingVideos.add(id);
+    let added = 0;
+    for (const id of ids) {
+      if (!known(id) && !pendingVideos.has(id)) { pendingVideos.add(id); added++; }
+      seenThisRun.add(id);
+    }
+    return added;
   };
 
   async function fetchPendingVideos() {
     const ids = [...pendingVideos];
-    pendingVideos.clear();
     if (!ids.length) return;
-    const vids = await yt.videos(ids);
+    // 額度不夠時只補得起的部分，其餘留到下次（RSS／回填會再看到）
+    const affordable = Math.max(0, Math.floor((q.remaining - Math.floor(reserve / 3)) / COSTS.videos)) * 50;
+    const take = ids.slice(0, affordable);
+    for (const id of take) pendingVideos.delete(id);
+    if (take.length < ids.length) { summary.skippedSteps.push(`videos:${ids.length - take.length}`); pendingVideos.clear(); }
+    if (!take.length) return;
+    const step = q.step;
+    q.step = 'videos';
+    const vids = await yt.videos(take);
+    q.step = step;
     for (const v of vids) {
       state.videos[v.id] = { ...v, fetchedAt: nowIso };
       summary.newVideos++;
@@ -39,157 +88,64 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
   }
 
   async function fetchMissingChannels() {
-    const known = new Set(Object.keys(state.channels));
-    const missing = [...new Set(Object.values(state.videos).map((v) => v.channelId))].filter((id) => id && !known.has(id));
+    const have = new Set(Object.keys(state.channels));
+    const missing = [...new Set(Object.values(state.videos).map((v) => v.channelId))].filter((id) => id && !have.has(id));
     const capped = missing.slice(0, config.maxNewChannelsPerRun ?? 400);
-    if (!capped.length) return;
+    if (!capped.length || !afford('channels', Math.ceil(capped.length / 50))) return;
+    const step = q.step;
+    q.step = 'channels';
     for (const c of await yt.channels(capped)) {
       state.channels[c.id] = { ...c, tracked: false, fetchedAt: nowIso };
       summary.newChannels++;
     }
+    q.step = step;
   }
 
   try {
-    // 0. 種子頻道一律追蹤（可填頻道 ID「UC…」或代號「@…」；代號查一次後記住對應的 ID）
     // 規則改變：之前被排除的影片可能現在要收錄 → 清空排除清單並重新回填頻道
     if (state.rulesVersion !== RULES_VERSION) {
       state.skipped = {};
       for (const c of Object.values(state.channels)) { delete c.backfillDone; delete c.backfillToken; }
       state.rulesVersion = RULES_VERSION;
     }
+
+    // 0. 指定頻道（seeds.json 的 seedChannels）與頻道清單（channels/ 資料夾）一律追蹤
+    q.step = 'channels';
     state.handles ??= {};
-    for (const seed of config.seedChannels ?? []) {
-      const sd = typeof seed === 'string' ? { id: seed } : seed;
+    const wanted = [
+      ...(config.seedChannels ?? []).map((s) => ({ ...(typeof s === 'string' ? { id: s } : s), seed: true })),
+      ...channelList.map((c) => ({ ...c, listed: true })),
+    ];
+    const resolved = [];
+    for (const sd of wanted) {
       let id = sd.id;
       if (!id && sd.handle) {
         id = state.handles[sd.handle.toLowerCase()];
         if (!id) {
+          if (!afford('channels')) continue;
           const c = await yt.channelByHandle(sd.handle);
           if (!c) { log(`找不到頻道 ${sd.handle}`); continue; }
           state.handles[sd.handle.toLowerCase()] = id = c.id;
           state.channels[c.id] ??= { ...c, tracked: false, fetchedAt: nowIso };
         }
       }
-      if (!id) continue;
-      if (!state.channels[id]) {
-        const [c] = await yt.channels([id]);
-        if (!c) continue;
-        state.channels[id] = { ...c, tracked: false, fetchedAt: nowIso };
-      }
-      Object.assign(state.channels[id], { tracked: true, seed: true, seedAi: sd.seedAi === true });
+      if (id) resolved.push({ id, sd });
     }
+    const unknownIds = [...new Set(resolved.map((r) => r.id).filter((id) => !state.channels[id]))];
+    if (unknownIds.length && afford('channels', Math.ceil(unknownIds.length / 50))) {
+      for (const c of await yt.channels(unknownIds)) state.channels[c.id] = { ...c, tracked: false, fetchedAt: nowIso };
+    }
+    for (const { id, sd } of resolved) {
+      const ch = state.channels[id];
+      if (!ch) continue;
+      ch.tracked = true;
+      if (sd.seed) Object.assign(ch, { seed: true, seedAi: sd.seedAi === true });
+      if (sd.listed) ch.listed = true;
+    }
+    summary.listed = Object.values(state.channels).filter((c) => c.listed).length;
 
-    // 1. 關鍵字搜尋（最花配額：每次 100 units）
-    //    每日：依上傳時間找新片；每 deepSearchEveryDays 天：依觀看數往前翻幾頁，挖出較舊的熱門作品與新頻道
-    const firstRun = !state.lastRun;
-    const deep = firstRun || olderThan(state.lastDeepSearch, config.deepSearchEveryDays ?? 7, now);
-    const since = firstRun
-      ? iso(now - (config.firstRunLookbackDays ?? 90) * DAY)
-      : iso(Date.parse(state.lastRun) - (config.searchOverlapDays ?? 1) * DAY);
-    const kws = (config.keywords ?? []).filter((k) => k.enabled !== false).slice(0, config.maxSearchCalls ?? 10);
-    const plans = kws.map((k) => ({ k, order: 'date', publishedAfter: firstRun ? since : since, pages: 1 }));
-    if (deep) {
-      for (const k of kws.slice(0, config.deepSearchKeywords ?? 8)) {
-        plans.push({ k, order: 'viewCount', publishedAfter: iso(now - (config.deepSearchLookbackDays ?? 365) * DAY), pages: config.deepSearchPages ?? 2 });
-      }
-      state.lastDeepSearch = nowIso;
-    }
-    for (const pl of plans) {
-      let token;
-      for (let page = 0; page < pl.pages; page++) {
-        if (!yt.quota.canSpend('search')) break;
-        const items = await yt.searchVideos({ q: pl.k.q, order: pl.order, publishedAfter: pl.publishedAfter, relevanceLanguage: pl.k.relevanceLanguage, pageToken: token });
-        summary.searched++;
-        addVideoIds(items.map((i) => i.videoId));
-        token = items.nextPageToken;
-        if (!token) break;
-      }
-    }
-    await fetchPendingVideos();
-    await fetchMissingChannels();
-
-    // 2. 決定要追蹤哪些頻道：已收錄 ≥ promoteMinVideos 支 AI 劇
-    const cls = classifyAll(state, config);
-    const incCount = {};
-    for (const v of Object.values(state.videos)) if (cls[v.id]?.include) incCount[v.channelId] = (incCount[v.channelId] ?? 0) + 1;
-    const trackedNow = Object.values(state.channels).filter((c) => c.tracked).length;
-    let slots = Math.min((config.maxTrackedChannels ?? 150) - trackedNow, config.maxNewTrackedPerRun ?? 80);
-    const candidates = Object.entries(incCount)
-      .filter(([id, n]) => n >= (config.promoteMinVideos ?? 2) && state.channels[id] && !state.channels[id].tracked && !(config.blockedChannels ?? []).includes(id))
-      .sort((a, b) => b[1] - a[1]);
-    const newlyTracked = [];
-    for (const [id] of candidates) {
-      if (slots-- <= 0) break;
-      state.channels[id].tracked = true;
-      newlyTracked.push(id);
-    }
-
-    // 3. 回填：追蹤中的頻道逐日往回抓上傳清單（每頁 50 支、1 unit），直到抓完
-    let backfillPages = 0;
-    const maxBackfill = config.backfillPagesPerRun ?? 80;
-    const perChannel = config.backfillPagesPerChannel ?? 4;
-    const needBackfill = Object.values(state.channels)
-      .filter((c) => c.tracked && c.uploads && !c.backfillDone)
-      // 指定頻道（seed）優先，其次是新追蹤的頻道
-      .sort((a, b) => (b.seed ? 2 : newlyTracked.includes(b.id) ? 1 : 0) - (a.seed ? 2 : newlyTracked.includes(a.id) ? 1 : 0));
-    for (const ch of needBackfill) {
-      const limit = ch.seed ? (config.backfillPagesPerSeed ?? 20) : perChannel;
-      for (let i = 0; i < limit && backfillPages < maxBackfill + (ch.seed ? limit : 0); i++) {
-        if (!yt.quota.canSpend('playlistItems')) break;
-        const { ids, next } = await yt.playlistPage(ch.uploads, ch.backfillToken ?? undefined);
-        backfillPages++;
-        addVideoIds(ids);
-        ch.backfillToken = next;
-        if (!next) { ch.backfillDone = true; break; }
-      }
-      if (pendingVideos.size >= 2000) await fetchPendingVideos();
-    }
-    summary.backfillPages = backfillPages;
-
-    // 4. 已追蹤的頻道：RSS 偵測新片（免配額）
-    const tracked = Object.values(state.channels).filter((c) => c.tracked);
-    summary.tracked = tracked.length;
-    for (const ch of tracked) {
-      if (newlyTracked.includes(ch.id)) continue;
-      try {
-        addVideoIds(await rssVideoIds(ch.id, fetchImpl));
-      } catch (e) {
-        summary.rssErrors++;
-      }
-    }
-    await fetchPendingVideos();
-
-    // 5. 播放清單：頻道清單每 playlistRefreshDays 天看一次；清單內容只在新增或集數變動時重抓
-    let plFetches = 0;
-    for (const ch of tracked) {
-      if (!olderThan(ch.playlistsCheckedAt, config.playlistRefreshDays ?? 3, now)) continue;
-      if (!yt.quota.canSpend('playlists')) break;
-      const pls = await yt.channelPlaylists(ch.id, 4);
-      ch.playlistsCheckedAt = nowIso;
-      for (const pl of pls) {
-        const prev = state.playlists[pl.id];
-        const t = fold(pl.title);
-        const worth = pl.itemCount >= 2 && !NON_DRAMA_RE.test(t);
-        if (!worth) {
-          delete state.playlists[pl.id];
-          continue;
-        }
-        if (prev && prev.itemCount === pl.itemCount && prev.items.length) {
-          prev.title = pl.title;
-          continue;
-        }
-        if (plFetches >= (config.maxPlaylistFetches ?? 80) || !yt.quota.canSpend('playlistItems')) continue;
-        const items = await yt.playlistVideoIds(pl.id, 10);
-        plFetches++;
-        state.playlists[pl.id] = { ...pl, items, fetchedAt: nowIso };
-        addVideoIds(items);
-      }
-    }
-    summary.playlistsFetched = plFetches;
-    await fetchPendingVideos();
-    await fetchMissingChannels();
-
-    // 6. 30 天刷新：開發者政策要求定期重新取得或刪除 API 資料
+    // 1. 30 天刷新（開發者政策要求定期重新取得或刪除 API 資料）——放最前面，確保一定做得到
+    q.step = 'refresh';
     const stale = Object.values(state.videos)
       .filter((v) => olderThan(v.fetchedAt, config.refreshAfterDays ?? 25, now))
       .sort((a, b) => String(a.fetchedAt).localeCompare(String(b.fetchedAt)))
@@ -208,23 +164,195 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
       }
     }
     const staleCh = Object.values(state.channels).filter((c) => olderThan(c.fetchedAt, config.refreshAfterDays ?? 25, now)).map((c) => c.id);
-    if (staleCh.length) {
+    if (staleCh.length && afford('channels', Math.ceil(staleCh.length / 50))) {
       const got = new Map((await yt.channels(staleCh)).map((c) => [c.id, c]));
       for (const id of staleCh) {
         if (got.has(id)) Object.assign(state.channels[id], got.get(id), { fetchedAt: nowIso });
         else delete state.channels[id];
       }
     }
+
+    // 2. 追新片：所有追蹤中的頻道看 RSS（免額度）
+    q.step = 'rss';
+    const tracked = Object.values(state.channels).filter((c) => c.tracked);
+    const catchUp = [];
+    await pool(tracked, config.rssConcurrency ?? 8, async (ch) => {
+      try {
+        const ids = await rssVideoIds(ch.id, fetchImpl);
+        summary.rssChecked++;
+        const fresh = ids.filter((id) => !known(id));
+        // 15 支全是沒看過的 → 中間可能還漏了更多，用上傳清單往回補
+        if (ch.rssAt && ch.backfillDone && ids.length >= 15 && fresh.length === ids.length) catchUp.push(ch);
+        summary.rssNew += addVideoIds(ids);
+        ch.rssAt = nowIso;
+      } catch {
+        summary.rssErrors++;
+      }
+    });
+    q.step = 'catchup';
+    for (const ch of catchUp) {
+      let token;
+      for (let i = 0; i < (config.rssCatchUpPages ?? 4); i++) {
+        if (!afford('playlistItems', 2)) break;
+        const { ids, next } = await yt.playlistPage(ch.uploads, token);
+        summary.catchUpPages++;
+        const reachedOld = ids.some((id) => known(id) && !seenThisRun.has(id));
+        addVideoIds(ids);
+        token = next;
+        if (reachedOld || !next) break;
+      }
+    }
+    await fetchPendingVideos();
+
+    // 3. 找新頻道：少量關鍵字搜尋，上限＝本次額度 × searchBudgetShare；關鍵字每天輪替
+    q.step = 'search';
+    const firstRun = !state.lastRun;
+    const searchCapUnits = Math.floor(q.limit * (config.searchBudgetShare ?? 0.15));
+    const maxSearches = Math.min(Math.floor(searchCapUnits / COSTS.search), config.maxSearchCalls ?? 12);
+    const kws = (config.keywords ?? []).filter((k) => k.enabled !== false);
+    const deep = firstRun || olderThan(state.lastDeepSearch, config.deepSearchEveryDays ?? 7, now);
+    state.kwCursor ??= 0;
+    state.kwLast ??= {};
+    const plans = [];
+    if (kws.length && maxSearches > 0) {
+      const deepCalls = deep ? Math.min(Math.floor(maxSearches / 2), (config.deepSearchPages ?? 3) * 2) : 0;
+      const dateCalls = Math.min(maxSearches - deepCalls, kws.length);
+      for (let i = 0; i < dateCalls; i++) {
+        const k = kws[(state.kwCursor + i) % kws.length];
+        const last = state.kwLast[k.q];
+        const publishedAfter = last
+          ? iso(Date.parse(last) - (config.searchOverlapDays ?? 1) * DAY)
+          : iso(now - (config.firstRunLookbackDays ?? 90) * DAY);
+        plans.push({ k, order: 'date', publishedAfter, pages: 1, mark: true });
+      }
+      state.kwCursor = (state.kwCursor + dateCalls) % kws.length;
+      if (deepCalls) {
+        const pages = config.deepSearchPages ?? 3;
+        const dk = Math.max(1, Math.floor(deepCalls / pages));
+        state.deepCursor ??= 0;
+        for (let i = 0; i < dk; i++) {
+          const k = kws[(state.deepCursor + i) % kws.length];
+          plans.push({ k, order: 'viewCount', publishedAfter: iso(now - (config.deepSearchLookbackDays ?? 365) * DAY), pages: Math.min(pages, deepCalls) });
+        }
+        state.deepCursor = (state.deepCursor + dk) % kws.length;
+        state.lastDeepSearch = nowIso;
+      }
+    }
+    outer: for (const pl of plans) {
+      let token;
+      for (let page = 0; page < pl.pages; page++) {
+        if (summary.searched >= maxSearches || (q.bySteps.search ?? 0) + COSTS.search > searchCapUnits || !afford('search')) {
+          summary.skippedSteps.push('search');
+          break outer;
+        }
+        const items = await yt.searchVideos({ q: pl.k.q, order: pl.order, publishedAfter: pl.publishedAfter, relevanceLanguage: pl.k.relevanceLanguage, pageToken: token });
+        summary.searched++;
+        addVideoIds(items.map((i) => i.videoId));
+        if (pl.mark) state.kwLast[pl.k.q] = nowIso;
+        token = items.nextPageToken;
+        if (!token) break;
+      }
+    }
+    await fetchPendingVideos();
+    await fetchMissingChannels();
+
+    // 4. 發現新頻道就加入追蹤：已收錄 ≥ promoteMinVideos 支劇
+    q.step = 'channels';
+    const cls = classifyAll(state, config);
+    const incCount = {};
+    for (const v of Object.values(state.videos)) if (cls[v.id]?.include) incCount[v.channelId] = (incCount[v.channelId] ?? 0) + 1;
+    const trackedNow = Object.values(state.channels).filter((c) => c.tracked).length;
+    let slots = Math.min((config.maxTrackedChannels ?? 3000) - trackedNow, config.maxNewTrackedPerRun ?? 300);
+    const candidates = Object.entries(incCount)
+      .filter(([id, n]) => n >= (config.promoteMinVideos ?? 1) && state.channels[id] && !state.channels[id].tracked && !(config.blockedChannels ?? []).includes(id))
+      .sort((a, b) => b[1] - a[1]);
+    const newlyTracked = new Set();
+    for (const [id] of candidates) {
+      if (slots-- <= 0) break;
+      state.channels[id].tracked = true;
+      newlyTracked.add(id);
+    }
+    summary.newlyTracked = newlyTracked.size;
+
+    // 5. 補舊片：追蹤中的頻道逐頁往回抓上傳清單（每頁 50 支、1 unit），直到抓完
+    q.step = 'backfill';
+    let backfillPages = 0;
+    const maxBackfill = config.backfillPagesPerRun ?? 200;
+    const prio = (c) => (c.seed ? 3 : c.listed ? 2 : newlyTracked.has(c.id) ? 1 : 0);
+    const needBackfill = Object.values(state.channels)
+      .filter((c) => c.tracked && c.uploads && !c.backfillDone)
+      .sort((a, b) => prio(b) - prio(a));
+    for (const ch of needBackfill) {
+      const limit = ch.seed ? (config.backfillPagesPerSeed ?? 20) : (config.backfillPagesPerChannel ?? 4);
+      for (let i = 0; i < limit && backfillPages < maxBackfill + (ch.seed ? limit : 0); i++) {
+        if (!afford('playlistItems', 2)) { summary.skippedSteps.push('backfill'); break; }
+        const { ids, next } = await yt.playlistPage(ch.uploads, ch.backfillToken ?? undefined);
+        backfillPages++;
+        addVideoIds(ids);
+        ch.backfillToken = next;
+        if (!next) { ch.backfillDone = true; break; }
+      }
+      if (pendingVideos.size >= 2000) await fetchPendingVideos();
+      if (!afford('playlistItems', 2)) break;
+    }
+    summary.backfillPages = backfillPages;
+    await fetchPendingVideos();
+
+    // 6. 播放清單：每 playlistRefreshDays 天看一次；清單內容只在新增或集數變動時重抓
+    q.step = 'playlists';
+    let plFetches = 0;
+    const trackedAll = Object.values(state.channels).filter((c) => c.tracked);
+    summary.tracked = trackedAll.length;
+    for (const ch of trackedAll) {
+      if (!olderThan(ch.playlistsCheckedAt, config.playlistRefreshDays ?? 7, now)) continue;
+      if (!afford('playlists', 5)) { summary.skippedSteps.push('playlists'); break; }
+      const pls = await yt.channelPlaylists(ch.id, 4);
+      ch.playlistsCheckedAt = nowIso;
+      for (const pl of pls) {
+        const prev = state.playlists[pl.id];
+        const t = fold(pl.title);
+        const worth = pl.itemCount >= 2 && !NON_DRAMA_RE.test(t);
+        if (!worth) {
+          delete state.playlists[pl.id];
+          continue;
+        }
+        if (prev && prev.itemCount === pl.itemCount && prev.items.length) {
+          prev.title = pl.title;
+          continue;
+        }
+        if (plFetches >= (config.maxPlaylistFetches ?? 120) || !afford('playlistItems', 12)) continue;
+        const items = await yt.playlistVideoIds(pl.id, 10);
+        plFetches++;
+        state.playlists[pl.id] = { ...pl, items, fetchedAt: nowIso };
+        addVideoIds(items);
+      }
+    }
+    summary.playlistsFetched = plFetches;
+    await fetchPendingVideos();
+    await fetchMissingChannels();
   } catch (e) {
     if (e instanceof QuotaExceeded) {
       summary.stoppedByQuota = true;
       log(`⚠️ ${e.message}，已取得的資料仍會輸出。`);
     } else throw e;
   }
+  q.step = 'other';
+  summary.skippedSteps = [...new Set(summary.skippedSteps)];
 
   prune(state, config);
   state.lastRun = nowIso;
+  recordQuota(state, now, q);
   return summary;
+}
+
+/** 記下今天（太平洋時間）已用多少，並保留最近 14 天的用量明細 */
+export function recordQuota(state, now, quota) {
+  const day = pacificDay(now);
+  const prev = state.quotaDay?.day === day ? state.quotaDay.used : 0;
+  state.quotaDay = { day, used: prev + quota.used };
+  state.quotaHistory ??= [];
+  state.quotaHistory.push({ at: iso(now), day, used: quota.used, calls: { ...quota.calls }, bySteps: { ...quota.bySteps } });
+  state.quotaHistory = state.quotaHistory.slice(-30);
 }
 
 /** 刪掉不需要保留的資料，控制 state 大小 */

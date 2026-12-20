@@ -88,8 +88,8 @@ test('完整流程（模擬資料）：劇、集、去雜訊', async () => {
   for (const id of ['mA_tut', 'mA_tr', 'mC_vlog', 'mD_1']) assert.ok(!all.includes(id), id);
   // 每支影片只屬於一部劇
   assert.equal(new Set(all).size, all.length);
-    // 第一次執行：2 個關鍵字依日期＋2 個依觀看數（深度搜尋），其餘呼叫都是 1 unit
-  assert.equal(quota.calls.search, 4);
+  // 搜尋次數受 maxSearchCalls（2）與額度比例（3000×15%＝4 次）限制
+  assert.equal(quota.calls.search, 2);
   assert.ok(quota.used < 500);
   assert.equal(summary.stoppedByQuota, false);
 });
