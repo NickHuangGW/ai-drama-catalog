@@ -1,6 +1,6 @@
 {
   "_說明": "目錄設定。修改後推送到 GitHub，下次排程就會套用。欄位說明請看 README.md。",
-  "quotaBudget": 8000,
+  "quotaBudget": 4500,
   "searchBudgetShare": 0.15,
   "maxSearchCalls": 12,
   "reserveUnits": 300,

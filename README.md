@@ -22,7 +22,7 @@ GitHub Actions 每天跑一次管線，再把網站部署到 GitHub Pages。API 
 | 觀看 | 點了跳到 YouTube App 或網頁播放，有播放清單的劇會自動連播 | — |
 | 年齡限制內容 | 預設隱藏，可在「設定」打開 | App 內設定 |
 | 使用對象 | 個人使用 | — |
-| 每日配額預算 | 8,000 units（免費額度 10,000）；搜尋最多佔 15% | `seeds.json` 的 `quotaBudget`、`searchBudgetShare` |
+| 每日配額預算 | 4,500 units（免費額度 10,000，與財經／旅行／時事目錄共用同一把金鑰）；搜尋最多佔 15% | `seeds.json` 的 `quotaBudget`、`searchBudgetShare` |
 | 追蹤頻道 | `channels/` 資料夾的清單＋自動發現的頻道 | 見「頻道清單」 |
 
 ---
@@ -94,7 +94,7 @@ npm run serve
 
 | 欄位 | 說明 |
 |---|---|
-| `quotaBudget` | **每天**（太平洋時間，YouTube 額度重置的時區）最多用多少 units，同一天跑好幾次會合計（預設 8,000，免費額度 10,000） |
+| `quotaBudget` | **每天**（太平洋時間，YouTube 額度重置的時區）最多用多少 units，同一天跑好幾次會合計（預設 4,500；免費額度 10,000 由短劇 4,500、旅行 2,500、財經 1,000、時事 1,500 分用） |
 | `searchBudgetShare` | 搜尋最多佔當天額度的比例（預設 0.15＝1,200 units＝12 次搜尋）。搜尋只用來找新頻道，追新片靠免費的 RSS |
 | `maxSearchCalls` | 每天最多搜尋幾次（每次 100 units）。關鍵字每天輪替，不會每個都搜 |
 | `reserveUnits` | 每一步都先保留這麼多額度；不夠就略過該步（下次再補），不會讓更新失敗 |
