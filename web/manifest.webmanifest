@@ -3,6 +3,7 @@
   "short_name": "短劇",
   "description": "整理 YouTube 上的短劇（含 AI 短劇），搜尋、篩選後到 YouTube 觀看。",
   "lang": "zh-Hant",
+  "id": "/ai-drama-catalog/",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
