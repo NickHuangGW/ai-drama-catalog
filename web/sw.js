@@ -1,7 +1,7 @@
 // Service Worker：介面檔案離線可用；目錄資料「網路優先、失敗時用快取」。
 // v3：目錄改成分片（top／index／search／d/<n>），版本號放在網址 ?v=；同一個檔案只留最新一版的快取。
 // v4：同一個網域（github.io）下還有其他目錄網站，清舊快取時只刪本站的（shell-／data- 開頭）。
-const VERSION = 'v5';
+const VERSION = 'v6';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 't2s.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

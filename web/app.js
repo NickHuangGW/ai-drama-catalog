@@ -556,3 +556,9 @@ load()
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+
+// ---------- 切換目錄選單：點選單外面就收起來 ----------
+document.addEventListener('click', (e) => {
+  const d = document.getElementById('siteSwitch');
+  if (d?.open && !d.contains(e.target)) d.open = false;
+});
