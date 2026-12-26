@@ -14,6 +14,10 @@ on:
         description: '本次最多用多少 units（留空＝每日預算扣掉今天已用的）'
         required: false
         default: ''
+      first_run:
+        description: '全新的 repo 第一次執行才勾：找不到舊資料時從空白開始（平常勾了也不會清掉現有資料）'
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ['web/**', 'pipeline/**', 'seeds.json', 'package*.json', 'channels/**']
@@ -30,6 +34,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -42,13 +47,23 @@ jobs:
       - id: pages
         uses: actions/configure-pages@v5
 
-      - name: 取得上一次的資料（state.json）
+      - name: 取得上一次的資料
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+          FIRST_RUN: ${{ inputs.first_run }}
         run: |
           mkdir -p dist/data
-          # 只有 404 才當成第一次執行；下載失敗就停下，避免用空白資料蓋掉現有目錄
-          CODE=$(curl -sSL --compressed --retry 4 --retry-all-errors -w '%{http_code}' "${{ steps.pages.outputs.base_url }}/data/state.json" -o dist/data/state.json) || CODE="error"
-          if [ "$CODE" = 404 ]; then rm -f dist/data/state.json; echo "沒有舊資料（第一次執行）";
-          elif [ "$CODE" != 200 ]; then echo "::error::下載上一次的 state.json 失敗（$CODE）"; exit 1; fi
+          # 先找新格式，404 才找舊格式；其他失敗一律停下，避免用空白資料蓋掉現有目錄
+          get() { curl -sSL --retry 4 --retry-all-errors --max-time 600 -w '%{http_code}' "$BASE_URL/data/$1" -o "dist/data/$1" || echo error; }
+          for F in state.jsonl.gz state.json; do
+            CODE=$(get "$F")
+            if [ "$CODE" = 200 ]; then echo "已取得 $F"; ls -l "dist/data/$F"; exit 0; fi
+            rm -f "dist/data/$F"
+            if [ "$CODE" != 404 ]; then echo "::error::下載上一次的 $F 失敗（$CODE）"; exit 1; fi
+          done
+          if [ "$FIRST_RUN" = true ]; then echo "沒有舊資料（第一次執行）"; exit 0; fi
+          echo "::error::找不到上一次的資料。為避免用空白資料蓋掉目錄先停下；全新的 repo 請手動執行並勾選 first_run"
+          exit 1
 
       - name: 決定模式
         id: mode
@@ -68,6 +83,7 @@ jobs:
 
       - name: 建置目錄（${{ steps.mode.outputs.mode }}）
         env:
+          NODE_OPTIONS: --max-old-space-size=8192
           YT_API_KEY: ${{ secrets.YT_API_KEY }}
           BUDGET: ${{ inputs.budget }}
         run: |

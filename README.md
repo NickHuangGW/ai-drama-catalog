@@ -3,7 +3,7 @@
 整理 YouTube 上的 AI 短劇，可以搜尋、篩選和收藏，點選後到 YouTube 觀看。
 它由兩部分組成：
 
-- **資料管線**（`pipeline/`，Node.js）：透過 YouTube Data API v3 與頻道 RSS 整理出「劇 → 集」，輸出完整的 `data/catalog.json`（給其他程式用），以及網頁用的分片：`data/top.json`（首屏，約 25 KB）、`data/index.json`（全部劇的列表欄位，背景載入）、`data/search.json`（搜尋補充，第一次搜尋才載入）、`data/d/<n>.json`（集數與說明，進入劇集頁才載入）。格式見 `pipeline/shards.mjs`。
+- **資料管線**（`pipeline/`，Node.js）：透過 YouTube Data API v3 與頻道 RSS 整理出「劇 → 集」，輸出完整的 `data/catalog.json.gz`（給其他程式用，gzip 解壓後是一般 JSON），以及網頁用的分片：`data/top.json`（首屏，約 25 KB）、`data/index.json`（全部劇的列表欄位，背景載入）、`data/search.json`（搜尋補充，第一次搜尋才載入）、`data/d/<n>.json`（集數與說明，進入劇集頁才載入）。格式見 `pipeline/shards.mjs`。
 - **PWA 前端**（`web/`）：純靜態網頁，以手機版面為主，可以加到 Android 主畫面。收藏和觀看紀錄只存在手機上。
 
 GitHub Actions 每天跑一次管線，再把網站部署到 GitHub Pages。API Key 只放在 GitHub Secrets，不會出現在程式碼或網頁裡。
@@ -16,7 +16,7 @@ GitHub Actions 每天跑一次管線，再把網站部署到 GitHub Pages。API 
 
 | 項目 | 預設 | 修改方式 |
 |---|---|---|
-| 形式 | PWA 網頁，之後可以併入小說 App（讀同一份 `catalog.json`） | — |
+| 形式 | PWA 網頁，之後可以併入小說 App（讀同一份 `catalog.json.gz`） | — |
 | 語言 | 只收中文（繁、簡） | `seeds.json` 的 `includeLanguages`；英文關鍵字已預先寫好，把 `enabled` 改成 `true` 即可 |
 | 收錄範圍 | 所有看得出是劇情的短劇（集數、短劇、漫劇、全集等）；有 AI 訊號的會標上「AI」，介面可篩選 | `seeds.json` 的 `requireAI`；規則在 `pipeline/classify.mjs` |
 | 觀看 | 點了跳到 YouTube App 或網頁播放，有播放清單的劇會自動連播 | — |
@@ -81,7 +81,7 @@ npm run serve
    - Name：`YT_API_KEY`
    - Secret：貼上你的 API Key
 3. **開啟 Pages**：**Settings → Pages → Build and deployment → Source** 選 **GitHub Actions**。
-4. **第一次執行**：**Actions → 每日更新目錄 → Run workflow**，模式選 `online`。執行完成後，在「本次結果」步驟可以看到配額用量。
+4. **第一次執行**：**Actions → 每日更新目錄 → Run workflow**，模式選 `online`，並勾選 `first_run`（之後都不用勾；找不到舊資料時預設會停下，避免清空目錄）。執行完成後，在「本次結果」步驟可以看到配額用量。
 5. **手機安裝**：用 Android 的 Chrome 打開 `https://<你的帳號>.github.io/<repo 名稱>/`，點選單裡的「**加到主畫面**」或「安裝應用程式」。
 
 之後每天台灣時間 17:00 會自動更新。修改 `web/`、`pipeline/` 或 `seeds.json` 並推送時，會用上次的資料重建網站，不會消耗 API 配額。
@@ -113,6 +113,10 @@ npm run serve
 | `refreshAfterDays` | 影片資料超過幾天就重新取得（YouTube 開發者政策要求 30 天內刷新或刪除） |
 
 每天的額度分配大約是：搜尋 ≤ 1,200（新頻道來源）；RSS 檢查所有追蹤頻道 0；新頻道回填上傳清單與影片細節（每 50 支約 2 units）用掉其餘大部分；30 天刷新每天約 40–200。每次執行的 `data/meta.json` 會列出 `bySteps`（各步驟用量），state 裡的 `quotaHistory` 保留最近 30 次明細。
+
+**暫時性錯誤會自動重試**（斷線、逾時、HTTP 5xx／429）：每個呼叫最多 4 次（搜尋 2 次），間隔約 2、4、8 秒，整次更新花在重試上的時間最多約 10 分鐘。每試一次都計入每日預算。額度用完、金鑰錯誤不重試。仍失敗就略過那一筆，連續 3 筆失敗則提早結束；已抓到的資料、翻頁進度和還沒取得細節的影片（state 的 `pending`）都會留到下次接著補。規則在 `pipeline/retry.mjs`，可用 `seeds.json` 的 `retry` 調整。
+
+**存放方式**：Pages 每個網站上限 1 GB。網頁用不到的大檔以 gzip 存放：`data/state.jsonl.gz`（下次更新要用的狀態，一行一筆）與 `data/catalog.json.gz`。管線也讀得懂 2026-12-26 以前的 `data/state.json`。**不要把管線還原到這之前的版本**：舊版只認得 `state.json`，會找不到資料。
 
 ---
 

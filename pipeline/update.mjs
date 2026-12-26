@@ -3,8 +3,10 @@
 //   找新頻道：少量關鍵字搜尋（search.list 100 units），上限為當日額度的 searchBudgetShare
 //   補舊片：上傳清單 playlistItems.list（1 unit／50 支）
 //   補資料：videos.list 一次 50 支（1 unit）
+//   暫時性錯誤：每個呼叫會重試（見 retry.mjs）；仍失敗就略過那一筆，連續失敗則提早結束，兩者都保留已抓到的進度，下次接著補
 //   預算保護：記錄每個太平洋時間日已用多少；每一步都先保留 reserveUnits，不足就略過該步，不讓更新失敗
-import { YouTube, QuotaExceeded, rssVideoIds, COSTS, isGone } from './youtube.mjs';
+import { QuotaExceeded, rssVideoIds, COSTS, isGone } from './youtube.mjs';
+import { Retrier, ServiceDown, isTemporary } from './retry.mjs';
 import { classifyAll } from './assemble.mjs';
 import { isDramaPlaylist } from './classify.mjs';
 import { fold } from './text.mjs';
@@ -49,15 +51,23 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
     rssChecked: 0, apiSkipped: 0, rssNew: 0, rssErrors: 0, catchUpPages: 0, searched: 0, backfillPages: 0,
     newVideos: 0, newChannels: 0, newlyTracked: 0, tracked: 0, listed: 0, playlistsFetched: 0,
     refreshed: 0, removed: 0, skippedSteps: [], stoppedByQuota: false,
+    retries: 0, temporaryErrors: 0, stoppedByOutage: false, pendingVideos: 0,
   };
   const q = yt.quota;
   const reserve = config.reserveUnits ?? 300;
   // 扣掉某次呼叫後仍保有保留額度才花
   const afford = (method, n = 1) => q.remaining - COSTS[method] * n >= reserve;
-  const pendingVideos = new Set();
   const seenThisRun = new Set();
   const nowIso = iso(now);
   const known = (id) => state.videos[id] || state.skipped?.[id];
+  // 上次看到但還沒取得資料的影片，這次先補（上傳清單的翻頁進度已往前，不記下來就再也不會遇到）
+  const pendingVideos = new Set((state.pending ?? []).filter((id) => !known(id)));
+  // 重試後仍失敗：記一筆並略過；不是暫時性錯誤就照樣丟出
+  const skipTemporary = (e) => {
+    if (!isTemporary(e)) throw e;
+    summary.temporaryErrors++;
+    log(`  略過（下次再補）：${e.message}`);
+  };
 
   const addVideoIds = (ids) => {
     let added = 0;
@@ -71,20 +81,25 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
   async function fetchPendingVideos() {
     const ids = [...pendingVideos];
     if (!ids.length) return;
-    // 額度不夠時只補得起的部分，其餘留到下次（RSS／回填會再看到）
+    // 額度不夠時只補得起的部分，其餘留到下次
     const affordable = Math.max(0, Math.floor((q.remaining - Math.floor(reserve / 3)) / COSTS.videos)) * 50;
     const take = ids.slice(0, affordable);
-    for (const id of take) pendingVideos.delete(id);
-    if (take.length < ids.length) { summary.skippedSteps.push(`videos:${ids.length - take.length}`); pendingVideos.clear(); }
+    if (take.length < ids.length) summary.skippedSteps.push(`videos:${ids.length - take.length}`);
     if (!take.length) return;
     const step = q.step;
     q.step = 'videos';
-    const vids = await yt.videos(take);
-    q.step = step;
-    for (const v of vids) {
-      state.videos[v.id] = { ...v, fetchedAt: nowIso };
-      summary.newVideos++;
+    // 每 50 支存一次，中途出錯也不會丟掉已取得的
+    for (let i = 0; i < take.length; i += 50) {
+      const batch = take.slice(i, i + 50);
+      let vids;
+      try { vids = await yt.videos(batch); } catch (e) { skipTemporary(e); continue; }
+      for (const id of batch) pendingVideos.delete(id);
+      for (const v of vids) {
+        state.videos[v.id] = { ...v, fetchedAt: nowIso };
+        summary.newVideos++;
+      }
     }
+    q.step = step;
   }
 
   async function fetchMissingChannels() {
@@ -94,10 +109,12 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
     if (!capped.length || !afford('channels', Math.ceil(capped.length / 50))) return;
     const step = q.step;
     q.step = 'channels';
-    for (const c of await yt.channels(capped)) {
-      state.channels[c.id] = { ...c, tracked: false, fetchedAt: nowIso };
-      summary.newChannels++;
-    }
+    try {
+      for (const c of await yt.channels(capped)) {
+        state.channels[c.id] = { ...c, tracked: false, fetchedAt: nowIso };
+        summary.newChannels++;
+      }
+    } catch (e) { skipTemporary(e); }
     q.step = step;
   }
 
@@ -123,7 +140,8 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
         id = state.handles[sd.handle.toLowerCase()];
         if (!id) {
           if (!afford('channels')) continue;
-          const c = await yt.channelByHandle(sd.handle);
+          let c;
+          try { c = await yt.channelByHandle(sd.handle); } catch (e) { skipTemporary(e); continue; }
           if (!c) { log(`找不到頻道 ${sd.handle}`); continue; }
           state.handles[sd.handle.toLowerCase()] = id = c.id;
           state.channels[c.id] ??= { ...c, tracked: false, fetchedAt: nowIso };
@@ -133,7 +151,9 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
     }
     const unknownIds = [...new Set(resolved.map((r) => r.id).filter((id) => !state.channels[id]))];
     if (unknownIds.length && afford('channels', Math.ceil(unknownIds.length / 50))) {
-      for (const c of await yt.channels(unknownIds)) state.channels[c.id] = { ...c, tracked: false, fetchedAt: nowIso };
+      try {
+        for (const c of await yt.channels(unknownIds)) state.channels[c.id] = { ...c, tracked: false, fetchedAt: nowIso };
+      } catch (e) { skipTemporary(e); }
     }
     for (const { id, sd } of resolved) {
       const ch = state.channels[id];
@@ -151,9 +171,11 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
       .sort((a, b) => String(a.fetchedAt).localeCompare(String(b.fetchedAt)))
       .slice(0, (config.maxRefreshVideoCalls ?? 40) * 50)
       .map((v) => v.id);
-    if (stale.length) {
-      const got = new Map((await yt.videos(stale)).map((v) => [v.id, v]));
-      for (const id of stale) {
+    for (let i = 0; i < stale.length; i += 50) {
+      const batch = stale.slice(i, i + 50);
+      let got; // 只有成功取得回應時，才把沒出現的影片當成已刪除
+      try { got = new Map((await yt.videos(batch)).map((v) => [v.id, v])); } catch (e) { skipTemporary(e); continue; }
+      for (const id of batch) {
         if (got.has(id)) {
           state.videos[id] = { ...got.get(id), fetchedAt: nowIso };
           summary.refreshed++;
@@ -165,8 +187,9 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
     }
     const staleCh = Object.values(state.channels).filter((c) => olderThan(c.fetchedAt, config.refreshAfterDays ?? 25, now)).map((c) => c.id);
     if (staleCh.length && afford('channels', Math.ceil(staleCh.length / 50))) {
-      const got = new Map((await yt.channels(staleCh)).map((c) => [c.id, c]));
-      for (const id of staleCh) {
+      let got = null;
+      try { got = new Map((await yt.channels(staleCh)).map((c) => [c.id, c])); } catch (e) { skipTemporary(e); }
+      if (got) for (const id of staleCh) {
         if (got.has(id)) Object.assign(state.channels[id], got.get(id), { fetchedAt: nowIso });
         else delete state.channels[id];
       }
@@ -175,27 +198,37 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
     // 2. 追新片：所有追蹤中的頻道看 RSS（免額度）
     q.step = 'rss';
     const tracked = Object.values(state.channels).filter((c) => c.tracked);
-    const catchUp = [];
+    const catchUp = tracked.filter((c) => c.catchUpDue); // 上次補到一半失敗的
+    // RSS 免額度，另計重試時間；連續 40 個頻道都連不上就不再試，等下次
+    const rssRetrier = new Retrier({ attempts: 3, timeoutMs: 15000, totalMs: 300000, maxGiveUps: Infinity, sleep: yt.retrier.sleep, clock: yt.retrier.clock });
+    let rssDown = false;
     await pool(tracked, config.rssConcurrency ?? 8, async (ch) => {
+      if (rssDown) { summary.rssErrors++; return; }
       try {
-        const ids = await rssVideoIds(ch.id, fetchImpl);
+        const ids = await rssVideoIds(ch.id, fetchImpl, rssRetrier);
         summary.rssChecked++;
         const fresh = ids.filter((id) => !known(id));
         // 15 支全是沒看過的 → 中間可能還漏了更多，用上傳清單往回補
-        if (ch.rssAt && ch.backfillDone && ids.length >= 15 && fresh.length === ids.length) catchUp.push(ch);
+        if (ch.rssAt && ch.backfillDone && ids.length >= 15 && fresh.length === ids.length && !ch.catchUpDue) catchUp.push(ch);
         summary.rssNew += addVideoIds(ids);
         ch.rssAt = nowIso;
       } catch {
         summary.rssErrors++;
+        if (rssRetrier.giveUps >= 40 && !rssDown) { rssDown = true; summary.skippedSteps.push('rss'); log('⚠️ RSS 連續失敗，其餘頻道留到下次'); }
       }
     });
     q.step = 'catchup';
-    for (const ch of catchUp) {
+    for (const ch of catchUp) ch.catchUpDue = true; // 補完才取消，中途停下的下次再補
+    catchup: for (const ch of catchUp) {
       let token;
       for (let i = 0; i < (config.rssCatchUpPages ?? 4); i++) {
-        if (!afford('playlistItems', 2)) break;
+        if (!afford('playlistItems', 2)) continue catchup;
         let page;
-        try { page = await yt.playlistPage(ch.uploads, token); } catch (e) { if (!isGone(e)) throw e; summary.apiSkipped++; break; }
+        try { page = await yt.playlistPage(ch.uploads, token); } catch (e) {
+          if (isGone(e)) { summary.apiSkipped++; break; }
+          skipTemporary(e);
+          continue catchup;
+        }
         const { ids, next } = page;
         summary.catchUpPages++;
         const reachedOld = ids.some((id) => known(id) && !seenThisRun.has(id));
@@ -203,6 +236,7 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
         token = next;
         if (reachedOld || !next) break;
       }
+      delete ch.catchUpDue;
     }
     await fetchPendingVideos();
 
@@ -216,6 +250,7 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
     state.kwCursor ??= 0;
     state.kwLast ??= {};
     const plans = [];
+    const prevDeep = state.lastDeepSearch;
     if (kws.length && maxSearches > 0) {
       const deepCalls = deep ? Math.min(Math.floor(maxSearches / 2), (config.deepSearchPages ?? 3) * 2) : 0;
       const dateCalls = Math.min(maxSearches - deepCalls, kws.length);
@@ -247,7 +282,13 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
           summary.skippedSteps.push('search');
           break outer;
         }
-        const items = await yt.searchVideos({ q: pl.k.q, order: pl.order, publishedAfter: pl.publishedAfter, relevanceLanguage: pl.k.relevanceLanguage, pageToken: token });
+        let items;
+        // 失敗的關鍵字不更新 kwLast，下次輪到時會從上次成功的時間補搜
+        try { items = await yt.searchVideos({ q: pl.k.q, order: pl.order, publishedAfter: pl.publishedAfter, relevanceLanguage: pl.k.relevanceLanguage, pageToken: token }); } catch (e) {
+          if (!pl.mark) state.lastDeepSearch = prevDeep; // 深度搜尋沒做成，下次再做
+          skipTemporary(e);
+          break;
+        }
         summary.searched++;
         addVideoIds(items.map((i) => i.videoId));
         if (pl.mark) state.kwLast[pl.k.q] = nowIso;
@@ -290,7 +331,7 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
         if (!afford('playlistItems', 2)) { summary.skippedSteps.push('backfill'); break; }
         let page;
         try { page = await yt.playlistPage(ch.uploads, ch.backfillToken ?? undefined); } catch (e) {
-          if (!isGone(e)) throw e;
+          if (!isGone(e)) { skipTemporary(e); break; } // 翻頁位置沒動，下次從同一頁接著抓
           summary.apiSkipped++;
           log(`  略過頻道 ${ch.id} 的上傳清單（${e.reason || e.status}）`);
           ch.backfillDone = true; ch.backfillToken = null;
@@ -317,7 +358,11 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
       if (!olderThan(ch.playlistsCheckedAt, config.playlistRefreshDays ?? 7, now)) continue;
       if (!afford('playlists', 5)) { summary.skippedSteps.push('playlists'); break; }
       let pls;
-      try { pls = await yt.channelPlaylists(ch.id, 4); } catch (e) { if (!isGone(e)) throw e; summary.apiSkipped++; ch.playlistsCheckedAt = nowIso; continue; }
+      try { pls = await yt.channelPlaylists(ch.id, 4); } catch (e) {
+        if (!isGone(e)) { skipTemporary(e); continue; }
+        summary.apiSkipped++; ch.playlistsCheckedAt = nowIso; continue;
+      }
+      const prevChecked = ch.playlistsCheckedAt;
       ch.playlistsCheckedAt = nowIso;
       for (const pl of pls) {
         const prev = state.playlists[pl.id];
@@ -334,7 +379,7 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
         if (plFetches >= (config.maxPlaylistFetches ?? 120) || !afford('playlistItems', 12)) continue;
         let items;
         try { items = await yt.playlistVideoIds(pl.id, 10); } catch (e) {
-          if (!isGone(e)) throw e;
+          if (!isGone(e)) { ch.playlistsCheckedAt = prevChecked; skipTemporary(e); continue; } // 保留舊清單，下次再看
           summary.apiSkipped++;
           delete state.playlists[pl.id];
           continue;
@@ -351,10 +396,18 @@ export async function update(state, config, { yt, fetchImpl = globalThis.fetch, 
     if (e instanceof QuotaExceeded) {
       summary.stoppedByQuota = true;
       log(`⚠️ ${e.message}，已取得的資料仍會輸出。`);
+    } else if (e instanceof ServiceDown) {
+      summary.stoppedByOutage = true;
+      log(`⚠️ ${e.message}。這次提早結束，已取得的資料仍會輸出，其餘下次再補。`);
     } else throw e;
   }
   q.step = 'other';
   summary.skippedSteps = [...new Set(summary.skippedSteps)];
+  summary.retries = yt.retrier.retries;
+  const left = [...pendingVideos].filter((id) => !known(id));
+  summary.pendingVideos = left.length;
+  if (left.length) state.pending = left;
+  else delete state.pending;
 
   prune(state, config);
   state.lastRun = nowIso;
