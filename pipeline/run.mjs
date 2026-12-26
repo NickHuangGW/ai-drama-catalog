@@ -18,6 +18,7 @@ import { GENRES } from './classify.mjs';
 import { mockFetch } from './mock.mjs';
 import { hash } from './text.mjs';
 import { buildShards } from './shards.mjs';
+import { writeJson, readState } from './files.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -71,7 +72,7 @@ export async function main(argv = process.argv.slice(2)) {
   const config = readJson(path.resolve(args.config ?? path.join(ROOT, 'seeds.json')), null);
   if (!config) throw new Error('讀不到設定檔 seeds.json');
   const statePath = path.resolve(args.state ?? path.join(out, 'data', 'state.json'));
-  const state = args.mock ? emptyState() : readJson(statePath, emptyState());
+  const state = args.mock ? emptyState() : readState(statePath, emptyState);
   const mode = args.mock ? 'mock' : args.offline ? 'offline' : 'online';
   const now = mode === 'mock' ? Date.parse('2026-12-01T12:00:00Z') : Date.now();
   const { budget, usedToday, day } = budgetForRun(state, config, now, args.budget);
@@ -112,7 +113,7 @@ export async function main(argv = process.argv.slice(2)) {
   fs.writeFileSync(indexPath, fs.readFileSync(indexPath, 'utf8').replace('href="style.css"', `href="style.css?v=${ver}"`).replace('src="app.js"', `src="app.js?v=${ver}"`));
   fs.mkdirSync(path.join(out, 'data'), { recursive: true });
   // 完整目錄（給其他程式用；網頁不再載入它）
-  fs.writeFileSync(path.join(out, 'data', 'catalog.json'), JSON.stringify(catalog));
+  writeJson(path.join(out, 'data', 'catalog.json'), catalog);
   // 網頁用的分片：首屏 top.json → 索引 index.json → 搜尋 search.json → 詳情 d/<n>.json
   fs.rmSync(path.join(out, 'data', 'd'), { recursive: true, force: true });
   fs.mkdirSync(path.join(out, 'data', 'd'), { recursive: true });
@@ -120,7 +121,7 @@ export async function main(argv = process.argv.slice(2)) {
   for (const [rel, obj] of Object.entries(files)) fs.writeFileSync(path.join(out, rel), JSON.stringify(obj));
   meta.dataVer = dataVer;
   fs.writeFileSync(path.join(out, 'data', 'meta.json'), JSON.stringify(meta, null, 2));
-  fs.writeFileSync(path.join(out, 'data', 'state.json'), JSON.stringify(state));
+  writeJson(path.join(out, 'data', 'state.json'), state);
   fs.writeFileSync(path.join(out, 't2s.json'), JSON.stringify(Object.fromEntries(t2sMap())));
 
   console.log(`完成：${stats.series} 部劇、${stats.episodes} 集、${stats.channels} 個頻道（已知影片 ${stats.videosKnown}）`);
@@ -132,7 +133,7 @@ export async function main(argv = process.argv.slice(2)) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((e) => {
-    console.error(`執行失敗：${e.message}`);
+    console.error(`執行失敗：${e.stack ?? e.message}`);
     process.exitCode = 1;
   });
 }

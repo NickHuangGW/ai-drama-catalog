@@ -3,3 +3,4 @@
 # 「#」後面是備註。Google Takeout 的 subscriptions.csv 直接上傳到這個資料夾即可，不用改這個檔。
 # 範例（seeds.json 已經有，這裡不用重複）：
 # https://www.youtube.com/@YunqueDrama  # 云阙短剧
+https://www.youtube.com/@我是暮雨成詩  # 使用者推薦：《异种现形》等懸疑劇集

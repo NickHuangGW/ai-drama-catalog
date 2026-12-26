@@ -45,8 +45,10 @@ jobs:
       - name: 取得上一次的資料（state.json）
         run: |
           mkdir -p dist/data
-          curl -fsSL "${{ steps.pages.outputs.base_url }}/data/state.json" -o dist/data/state.json \
-            || { rm -f dist/data/state.json; echo "沒有舊資料（第一次執行）"; }
+          # 只有 404 才當成第一次執行；下載失敗就停下，避免用空白資料蓋掉現有目錄
+          CODE=$(curl -sSL --compressed --retry 4 --retry-all-errors -w '%{http_code}' "${{ steps.pages.outputs.base_url }}/data/state.json" -o dist/data/state.json) || CODE="error"
+          if [ "$CODE" = 404 ]; then rm -f dist/data/state.json; echo "沒有舊資料（第一次執行）";
+          elif [ "$CODE" != 200 ]; then echo "::error::下載上一次的 state.json 失敗（$CODE）"; exit 1; fi
 
       - name: 決定模式
         id: mode

@@ -3,6 +3,10 @@ import { classifyVideo, isDramaPlaylist, genreTags, AI_RE } from './classify.mjs
 import { fold, toHant, detectLang, parseTitle, seriesKey, hash } from './text.mjs';
 
 
+// 同名作品超過這個數量，代表「劇名」其實是 FULL、爆剧 這類通用字，不是同一部劇，不互相標示。
+// 每部都要列出其他全部，資料量是數量的平方：2026-12-26 就因此超過 Node 單一字串上限而更新失敗。
+export const MAX_SAME_TITLE = 30;
+
 /** 每個頻道：已知影片中標題含 AI 的比例 */
 export function channelAiRatios(state) {
   const counts = {};
@@ -188,7 +192,7 @@ export function assemble(state, config = {}) {
     byKey.get(k).push(s);
   }
   for (const list of byKey.values()) {
-    if (list.length < 2) continue;
+    if (list.length < 2 || list.length > MAX_SAME_TITLE) continue;
     for (const s of list) s.alt = list.filter((x) => x !== s).map((x) => x.id);
   }
 

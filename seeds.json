@@ -45,6 +45,26 @@
       "enabled": true
     },
     {
+      "q": "懸疑驚悚劇集",
+      "relevanceLanguage": "zh-Hant",
+      "enabled": true
+    },
+    {
+      "q": "悬疑惊悚剧集",
+      "relevanceLanguage": "zh-Hans",
+      "enabled": true
+    },
+    {
+      "q": "懸疑短劇",
+      "relevanceLanguage": "zh-Hant",
+      "enabled": true
+    },
+    {
+      "q": "悬疑短剧",
+      "relevanceLanguage": "zh-Hans",
+      "enabled": true
+    },
+    {
       "q": "AI漫劇",
       "relevanceLanguage": "zh-Hant",
       "enabled": true
